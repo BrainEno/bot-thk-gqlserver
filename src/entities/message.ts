@@ -1,16 +1,17 @@
-import { prop, Ref } from "@typegoose/typegoose";
+import { index, prop, Ref } from "@typegoose/typegoose";
 import { Max, Min } from "class-validator";
 import { ObjectIdScalar as ObjectId } from "../utils/ObjectIdScalar";
-import { ObjectId as ObjectID } from "mongoose";
+import { Types } from "mongoose";
 import { Field, ObjectType } from "type-graphql";
 
 import { User } from "./user";
 import { Conversation } from "./conversation";
 
+@index({ conversationId: 1, createdAt: -1, _id: -1 })
 @ObjectType()
 export class Message {
   @Field(() => ObjectId)
-  readonly _id: ObjectID;
+  readonly _id: Types.ObjectId;
 
   @prop({ type: () => String, trim: true, required: true, maxlength: 2000 })
   @Field(() => String)

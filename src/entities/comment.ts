@@ -1,16 +1,17 @@
-import { getModelForClass, prop, Ref } from '@typegoose/typegoose'
+import { getModelForClass, index, prop, Ref } from '@typegoose/typegoose'
 import { TimeStamps } from '@typegoose/typegoose/lib/defaultClasses'
 import { ObjectIdScalar as ObjectId } from '../utils/ObjectIdScalar'
-import { ObjectId as ObjectID } from 'mongoose'
+import { Types } from 'mongoose'
 import { Field, ObjectType } from 'type-graphql'
 
 import { Blog } from './blog'
 import { User } from './user'
 
+@index({ atBlog: 1, createdAt: 1, _id: 1 })
 @ObjectType()
 export class Comment extends TimeStamps {
     @Field(() => ObjectId)
-    readonly _id: ObjectID
+    readonly _id: Types.ObjectId
 
     @prop({ nullable: false })
     @Field({ nullable: false })

@@ -1,14 +1,15 @@
-import { modelOptions, prop, Ref } from '@typegoose/typegoose'
+import { index, modelOptions, prop, Ref } from '@typegoose/typegoose'
 import { MinLength } from 'class-validator'
 import { Field, InputType, ObjectType } from 'type-graphql'
 import { Category } from './category'
 import { Comment } from './comment'
 import { Tag } from './tag'
 import { ObjectIdScalar as ObjectId } from '../utils/ObjectIdScalar'
-import { ObjectId as ObjectID } from 'mongoose'
+import { Types } from 'mongoose'
 import { User } from './user'
 import { TimeStamps } from '@typegoose/typegoose/lib/defaultClasses'
 
+@index({ active: 1, createdAt: -1, _id: -1 })
 @ObjectType()
 @modelOptions({
     schemaOptions: {
@@ -18,7 +19,7 @@ import { TimeStamps } from '@typegoose/typegoose/lib/defaultClasses'
 })
 export class Blog extends TimeStamps {
     @Field(() => ObjectId)
-    readonly _id: ObjectID
+    readonly _id: Types.ObjectId
 
     @prop({
         type: () => String,
