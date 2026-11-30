@@ -8,6 +8,7 @@ import { Blog } from './blog'
 import { User } from './user'
 
 @index({ atBlog: 1, createdAt: 1, _id: 1 })
+@index({ replyTo: 1, createdAt: 1, _id: 1 })
 @ObjectType()
 export class Comment extends TimeStamps {
     @Field(() => ObjectId)

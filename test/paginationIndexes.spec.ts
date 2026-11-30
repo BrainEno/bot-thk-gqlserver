@@ -20,6 +20,7 @@ const hasIndex = (model: IndexModel, expected: Record<string, number>): boolean 
 test('cursor-paginated collections declare matching compound indexes', () => {
     assert.equal(hasIndex(BlogModel, { active: 1, createdAt: -1, _id: -1 }), true)
     assert.equal(hasIndex(CommentModel, { atBlog: 1, createdAt: 1, _id: 1 }), true)
+    assert.equal(hasIndex(CommentModel, { replyTo: 1, createdAt: 1, _id: 1 }), true)
     assert.equal(hasIndex(MessageModel, { conversationId: 1, createdAt: -1, _id: -1 }), true)
     assert.equal(
         hasIndex(ConversationModel, { participantUserIds: 1, createdAt: -1, _id: -1 }),
