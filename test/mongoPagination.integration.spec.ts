@@ -188,9 +188,10 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
         )
 
         const conversations = await new ConversationResolvers().conversationsPage(context, 10)
-        assert.deepEqual(conversations.nodes.map((conversation) => conversation._id), [
-            conversationId.toString(),
-        ])
+        assert.deepEqual(
+            conversations.nodes.map((conversation) => conversation._id.toString()),
+            [conversationId.toString()]
+        )
     } catch (error) {
         if (process.env.GITHUB_ACTIONS === 'true') {
             const message = error instanceof Error ? error.message : 'Unknown failure'
