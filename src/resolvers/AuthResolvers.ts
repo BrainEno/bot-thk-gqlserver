@@ -25,6 +25,13 @@ import { LoginResponse } from '../dtos/loginResponse'
 import { User } from '../entities/user'
 import { setPassword, verifyPassword } from '../services/passwordService'
 import { logFailure } from '../services/LogService'
+import {
+    limitForgotPassword,
+    limitLogin,
+    limitRefreshToken,
+    limitRegistration,
+    limitResetPassword,
+} from '../middlewares/authRateLimit'
 
 export class EmailError extends ApolloError {
     constructor(message: string) {
@@ -49,6 +56,7 @@ export class PasswordError extends ApolloError {
 
 @Resolver()
 class AuthResolvers {
+    @UseMiddleware(limitRegistration)
     @Mutation(() => String)
     async register(
         @Arg('name') name: string,
@@ -89,6 +97,7 @@ class AuthResolvers {
         return createRefreshToken(user)
     }
 
+    @UseMiddleware(limitLogin)
     @Mutation(() => LoginResponse)
     async login(
         @Arg('email') email: string,
@@ -121,6 +130,7 @@ class AuthResolvers {
         }
     }
 
+    @UseMiddleware(limitRefreshToken)
     @Mutation(() => LoginResponse)
     async refreshToken(
         @Arg('refreshToken') refreshToken: string,
@@ -208,6 +218,7 @@ class AuthResolvers {
         return false
     }
 
+    @UseMiddleware(limitForgotPassword)
     @Mutation(() => String)
     async forgotPassword(@Arg('email') email: string): Promise<string> {
         const response =
@@ -237,6 +248,7 @@ class AuthResolvers {
         return response
     }
 
+    @UseMiddleware(limitResetPassword)
     @Mutation(() => Boolean)
     async resetPassword(
         @Ctx() { res }: TContext,

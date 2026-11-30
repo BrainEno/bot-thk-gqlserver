@@ -22,7 +22,9 @@
 
 本轮随后将分页验证从 schema/纯函数扩展为 MongoDB-backed integration test：CI 的 MongoDB 8 service 中实际创建/检查复合索引，并执行博客同时间戳游标翻页、草稿隐藏、博客搜索、评论/回复分页、消息成员授权及会话成员过滤。集成测试使用独立临时数据库，结束后删除数据库；没有配置 `MONGODB_URI` 的本地环境会明确 skip（CI 测试步骤已配置 URI）。为回复分页新增 `{ replyTo, createdAt, _id }` 索引，避免该路径仅依赖排序字段索引。
 
-早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
+本轮认证滥用防护为 register、login、forgotPassword、resetPassword、refreshToken 接入 MongoDB 原子固定窗口限流。计数器按操作和固定时间窗分桶，由 MongoDB TTL index 清理；身份使用 `ACCESS_TOKEN_SECRET` 做 HMAC-SHA256 后入库，不存原始 IP。策略分别限制 5/15 分钟、10/10 分钟、5/小时、5/小时、30/分钟；客户端 IP 从 Express 解析结果或 socket 读取，不直接信任客户端转发头。超限返回 `TOO_MANY_REQUESTS` 与 `retryAfterSeconds`，限流存储不可用时 fail closed 并只记录错误类型。Node 单测覆盖窗口边界、并发 duplicate-key 恢复、策略隔离、脱敏身份、错误映射和代理头处理；CI MongoDB 集成再覆盖并发计数、TTL 索引与 GraphQL resolver 实际阻断。
+
+早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、非认证写路径限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
 
 本仓库中的 AI coding-agent 使用方式仅由根目录 `AGENTS.md` 与 [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md) 约定。这些是供开发代理阅读的协作说明，不构成后端运行时组件，也不代表需要在服务中部署 Agent。
 
