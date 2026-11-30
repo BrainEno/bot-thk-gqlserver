@@ -27,12 +27,14 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
     skip: !mongoUri,
 }, async () => {
     assert.ok(mongoUri)
+    let stage = 'connect to MongoDB'
     await mongoose.connect(mongoUri, {
         dbName: `bot-thk-pagination-${process.pid}`,
         serverSelectionTimeoutMS: 5_000,
     })
 
     try {
+        stage = 'create and verify pagination indexes'
         await Promise.all(integrationModels.map((model) => model.createIndexes()))
         assert.equal(await hasIndex(BlogModel, { active: 1, createdAt: -1, _id: -1 }), true)
         assert.equal(await hasIndex(CommentModel, { atBlog: 1, createdAt: 1, _id: 1 }), true)
@@ -50,6 +52,7 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
             true
         )
 
+        stage = 'execute blog cursor and search queries'
         const timestamp = new Date('2026-01-02T03:04:05.000Z')
         const blogIds = [
             new Types.ObjectId('000000000000000000000001'),
@@ -99,6 +102,7 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
         assert.equal(searchResults.nodes.length, 3)
         assert.equal(searchResults.pageInfo.hasNextPage, false)
 
+        stage = 'execute top-level comment and reply queries'
         const rootCommentId = new Types.ObjectId('200000000000000000000001')
         const replyIds = [
             new Types.ObjectId('200000000000000000000002'),
@@ -136,6 +140,7 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
             replyIds.map((id) => id.toString())
         )
 
+        stage = 'execute conversation and message membership queries'
         const memberId = new Types.ObjectId('300000000000000000000001')
         const outsiderId = new Types.ObjectId('300000000000000000000002')
         const conversationId = new Types.ObjectId('400000000000000000000001')
@@ -186,6 +191,20 @@ test('MongoDB pagination queries use composite cursors, membership filters, and 
         assert.deepEqual(conversations.nodes.map((conversation) => conversation._id), [
             conversationId.toString(),
         ])
+    } catch (error) {
+        if (process.env.GITHUB_ACTIONS === 'true') {
+            const message = error instanceof Error ? error.message : 'Unknown failure'
+            const safeMessage = message
+                .replace(/mongodb(?:\+srv)?:\/\/\S+/gi, 'mongodb://[redacted]')
+                .slice(0, 500)
+                .replace(/%/g, '%25')
+                .replace(/\r/g, '%0D')
+                .replace(/\n/g, '%0A')
+            process.stdout.write(
+                `::error file=test/mongoPagination.integration.spec.ts,title=MongoDB integration failed::${stage}: ${safeMessage}\n`
+            )
+        }
+        throw error
     } finally {
         await mongoose.connection.dropDatabase()
         await mongoose.disconnect()
