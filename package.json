@@ -14,7 +14,8 @@
     "start": "node build/server.js",
     "lint": "eslint . --ext .ts",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "test": "node --test -r ts-node/register test/*.spec.ts"
+    "test": "node --test -r ts-node/register test/*.spec.ts",
+    "db:indexes": "node -r ts-node/register src/scripts/ensurePaginationIndexes.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.2",

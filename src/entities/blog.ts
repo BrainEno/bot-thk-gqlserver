@@ -1,4 +1,4 @@
-import { modelOptions, prop, Ref } from '@typegoose/typegoose'
+import { index, modelOptions, prop, Ref } from '@typegoose/typegoose'
 import { MinLength } from 'class-validator'
 import { Field, InputType, ObjectType } from 'type-graphql'
 import { Category } from './category'
@@ -9,6 +9,7 @@ import { Types } from 'mongoose'
 import { User } from './user'
 import { TimeStamps } from '@typegoose/typegoose/lib/defaultClasses'
 
+@index({ active: 1, createdAt: -1, _id: -1 })
 @ObjectType()
 @modelOptions({
     schemaOptions: {

@@ -1,4 +1,5 @@
 import {
+  index,
   modelOptions,
   pre,
   prop,
@@ -12,6 +13,7 @@ import { Field, ObjectType } from "type-graphql";
 import { Message } from "./message";
 import { Participant } from "./participant";
 
+@index({ participantUserIds: 1, createdAt: -1, _id: -1 })
 @modelOptions({
   schemaOptions: {
     toJSON: { virtuals: true },

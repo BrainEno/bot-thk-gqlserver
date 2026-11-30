@@ -3,6 +3,7 @@ import { logFailure } from '../services/LogService';
 import {
   Arg,
   Authorized,
+  Int,
   Ctx,
   Query,
   Mutation,
@@ -23,6 +24,13 @@ import {
   isRecipient,
   isRemovedConversationParticipant,
 } from "../services/subscriptionAccess";
+import {
+  buildCursorPage,
+  buildCursorConstraint,
+  combineCursorConstraint,
+  normalizePageSize,
+} from "../services/cursorPagination";
+import { ConversationCursorPage } from "../dtos/paginatedResults";
 import { publishEvent, Topic } from "../topic";
 import {
   ConversationCreatedPayload,
@@ -94,6 +102,55 @@ export default class ConversationResolvers {
       return conversations;
     } catch (error) {
       logFailure('conversation.list.failed', error)
+      throw new GraphQLError("Unable to load conversations");
+    }
+  }
+
+  @Query(() => ConversationCursorPage)
+  async conversationsPage(
+    @Ctx() { user }: TContext,
+    @Arg("first", () => Int, { nullable: true }) first?: number,
+    @Arg("after", { nullable: true }) after?: string
+  ): Promise<ConversationCursorPage> {
+    if (!user) throw new AuthenticationError("Not authorized");
+
+    const pageSize = normalizePageSize(first);
+    const cursorFilter = buildCursorConstraint(after, "desc");
+    const filter = combineCursorConstraint(
+      { participantUserIds: user._id.toString() },
+      cursorFilter
+    );
+
+    try {
+      const records = await ConversationModel.find(filter)
+        .populate({
+          path: "participants",
+          model: "Participant",
+          select: "_id user hasSeenLatestMessage",
+          populate: {
+            path: "user",
+            model: "User",
+            select: "_id name username photo",
+          },
+        })
+        .populate({
+          path: "latestMessage",
+          model: "Message",
+          select: "_id body sender senderId createdAt",
+          populate: {
+            path: "sender",
+            model: "User",
+            select: "_id name username photo",
+          },
+        })
+        .select("_id participants latestMessage latestMessageId createdAt updatedAt")
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(pageSize + 1)
+        .exec();
+
+      return buildCursorPage(records, pageSize, "createdAt", after) as unknown as ConversationCursorPage;
+    } catch (error) {
+      logFailure("conversation.page.failed", error);
       throw new GraphQLError("Unable to load conversations");
     }
   }

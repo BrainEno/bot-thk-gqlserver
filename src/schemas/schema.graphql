@@ -6,9 +6,11 @@
 type Query {
   currentUser: User
   listBlogsWithCatTag: [PopulatedCardBlog!]!
+  blogsPage(after: String, first: Int): BlogCursorPage!
   getBlogBySlug(slug: String!): PopulatedBlog!
   getBlogById(blogId: String!): PopulatedBlog!
   searchBlogs(query: String!): [PopulatedCardBlog!]!
+  searchBlogsPage(after: String, first: Int, query: String!): BlogCursorPage!
   getRelatedBlogs(limit: Float, tagIds: [String!]!, catIds: [String!]!, slug: String!): [PopulatedCardBlog!]!
   getUserBlogs(username: String, userId: String): [PopulatedBlog!]!
   getUserLikedBlogs(username: String): [PopulatedBlog!]!
@@ -20,8 +22,12 @@ type Query {
   listTags: [Tag!]!
   getTagBlogs(slug: String!): [Blog!]!
   conversations: [Conversation!]!
+  conversationsPage(after: String, first: Int): ConversationCursorPage!
   messages(conversationId: String!): [Message!]!
+  messagesPage(after: String, first: Int, conversationId: String!): MessageCursorPage!
   blogComments(blogId: String!): [Comment!]!
+  blogCommentsPage(after: String, first: Int, blogId: String!): CommentCursorPage!
+  commentRepliesPage(after: String, first: Int, commentId: String!): CommentReplyCursorPage!
 }
 
 type User {
@@ -117,6 +123,18 @@ type PopulatedTag {
   name: String!
 }
 
+type BlogCursorPage {
+  nodes: [PopulatedCardBlog!]!
+  pageInfo: CursorPageInfo!
+}
+
+type CursorPageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
 type PopulatedBlog {
   _id: String!
   title: String!
@@ -191,6 +209,79 @@ type Message {
   updatedAt: DateTimeISO!
 }
 
+type ConversationCursorPage {
+  nodes: [ConversationPageItem!]!
+  pageInfo: CursorPageInfo!
+}
+
+type ConversationPageItem {
+  _id: String!
+  participants: [ConversationMemberPageItem!]!
+  latestMessage: LatestMessagePageItem
+  latestMessageId: String
+  createdAt: DateTimeISO!
+  updatedAt: DateTimeISO
+}
+
+type ConversationMemberPageItem {
+  user: PageUser!
+  hasSeenLatestMessage: Boolean!
+}
+
+type PageUser {
+  _id: String!
+  name: String!
+  username: String
+  photo: String
+}
+
+type LatestMessagePageItem {
+  _id: String!
+  body: String!
+  sender: PageUser!
+  senderId: String!
+  createdAt: DateTimeISO!
+}
+
+type MessageCursorPage {
+  nodes: [MessagePageItem!]!
+  pageInfo: CursorPageInfo!
+}
+
+type MessagePageItem {
+  _id: String!
+  body: String!
+  sender: PageUser!
+  senderId: String!
+  createdAt: DateTimeISO!
+  updatedAt: DateTimeISO
+}
+
+type CommentCursorPage {
+  nodes: [CommentPageItem!]!
+  pageInfo: CursorPageInfo!
+}
+
+type CommentPageItem {
+  _id: String!
+  content: String!
+  by: PageUser!
+  createdAt: DateTimeISO!
+  updatedAt: DateTimeISO
+}
+
+type CommentReplyCursorPage {
+  nodes: [CommentReplyPageItem!]!
+  pageInfo: CursorPageInfo!
+}
+
+type CommentReplyPageItem {
+  _id: String!
+  content: String!
+  by: PageUser!
+  createdAt: DateTimeISO!
+}
+
 type Mutation {
   register(password: String!, email: String!, name: String!): String!
   login(password: String!, email: String!): LoginResponse!
@@ -244,8 +335,8 @@ type Subscription {
   userFollowed(name: String!): Notification!
   conversationCreated: PopulatedConversation!
   conversationUpdated: ConversationUpdated!
-  conversationDeleted: PopulatedConversation!
   conversationRemoved: String!
+  conversationDeleted: PopulatedConversation!
   messageSent: Message!
 }
 

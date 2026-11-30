@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import {
     Arg,
     Authorized,
+    Int,
     Ctx,
     Mutation,
     Query,
@@ -12,7 +13,7 @@ import {
 } from 'type-graphql'
 
 import { BlogInput } from '../entities/blog'
-import { AuthenticationError, UserInputError } from '../errors/graphqlErrors'
+import { ApolloError, AuthenticationError, UserInputError } from '../errors/graphqlErrors'
 import { BlogModel, CategoryModel, TagModel, UserModel } from '../models'
 import { isEmpty } from 'class-validator'
 import { TContext } from '../types'
@@ -27,8 +28,15 @@ import mongoose from 'mongoose'
 import { publishEvent, Topic } from '../topic'
 import { NewBlogPayload } from '../interfaces/notification.interface'
 import { Notification } from '../dtos/notification'
-import { removeDuplicateObjects } from '../utils/removeDuplicateObjects'
 import { isRecipient } from '../services/subscriptionAccess'
+import {
+    buildCursorPage,
+    buildCursorConstraint,
+    combineCursorConstraint,
+    normalizePageSize,
+} from '../services/cursorPagination'
+import { BlogCursorPage } from '../dtos/paginatedResults'
+import { literalCaseInsensitiveRegex, normalizeSearchTerm } from '../services/safeSearch'
 
 @Resolver()
 class BlogResolvers {
@@ -52,6 +60,33 @@ class BlogResolvers {
         } catch (error) {
             logFailure('resolver.blog.operation.failed', error)
             return []
+        }
+    }
+
+    @Query(() => BlogCursorPage)
+    async blogsPage(
+        @Arg('first', () => Int, { nullable: true }) first?: number,
+        @Arg('after', { nullable: true }) after?: string
+    ): Promise<BlogCursorPage> {
+        const pageSize = normalizePageSize(first)
+        const cursorFilter = buildCursorConstraint(after, 'desc')
+        const filter = combineCursorConstraint({ active: true }, cursorFilter)
+
+        try {
+            const records = await BlogModel.find(filter)
+                .populate('categories', '_id name slug')
+                .populate('tags', '_id name slug')
+                .populate('author', '_id name username photo profile')
+                .select(
+                    '_id title mtitle author imageUri slug description categories tags createdAt updatedAt'
+                )
+                .sort({ createdAt: -1, _id: -1 })
+                .limit(pageSize + 1)
+                .exec()
+            return buildCursorPage(records, pageSize, 'createdAt', after) as unknown as BlogCursorPage
+        } catch (error) {
+            logFailure('resolver.blog.page.failed', error)
+            throw new ApolloError('Unable to load blog page')
         }
     }
 
@@ -118,32 +153,64 @@ class BlogResolvers {
     async searchBlogs(
         @Arg('query') query: string
     ): Promise<PopulatedCardBlog[]> {
+        const searchTerm = normalizeSearchTerm(query)
+        if (!searchTerm) return []
+
         try {
-            const titleBlogs = await BlogModel.find({
-                title: { $regex: query, $options: 'i' },
+            const regex = literalCaseInsensitiveRegex(searchTerm)
+            const blogs = await BlogModel.find({
                 active: true,
+                $or: [{ title: regex }, { description: regex }],
             })
                 .populate('author', 'name photo')
                 .populate('tags', 'name slug')
                 .select('slug title description createdAt tags imageUri')
+                .sort({ createdAt: -1, _id: -1 })
                 .exec()
 
-            const decBlogs = await BlogModel.find({
-                description: { $regex: query, $options: 'i' },
-                active: true,
-            })
-                .populate('author', 'name photo')
-                .populate('tags', 'name slug')
-                .select('slug title description createdAt tags imageUri')
+            return blogs as unknown as PopulatedCardBlog[]
+        } catch (error) {
+            logFailure('resolver.blog.search.failed', error)
+            throw new ApolloError('Unable to search blogs')
+        }
+    }
+
+    @Query(() => BlogCursorPage)
+    async searchBlogsPage(
+        @Arg('query') query: string,
+        @Arg('first', () => Int, { nullable: true }) first?: number,
+        @Arg('after', { nullable: true }) after?: string
+    ): Promise<BlogCursorPage> {
+        const pageSize = normalizePageSize(first)
+        const searchTerm = normalizeSearchTerm(query)
+        const cursorFilter = buildCursorConstraint(after, 'desc')
+
+        if (!searchTerm) {
+            return buildCursorPage([], pageSize, 'createdAt', after) as unknown as BlogCursorPage
+        }
+
+        const regex = literalCaseInsensitiveRegex(searchTerm)
+        const baseFilter = {
+            active: true,
+            $or: [{ title: regex }, { description: regex }],
+        }
+        const filter = combineCursorConstraint(baseFilter, cursorFilter)
+
+        try {
+            const records = await BlogModel.find(filter)
+                .populate('tags', '_id name slug')
+                .populate('author', '_id name username photo profile')
+                .select(
+                    '_id title mtitle author imageUri slug description categories tags createdAt updatedAt'
+                )
+                .sort({ createdAt: -1, _id: -1 })
+                .limit(pageSize + 1)
                 .exec()
 
-            const blogs = [...titleBlogs, ...decBlogs]
-            const deduplicatedBlogs = removeDuplicateObjects(blogs, 'slug')
-
-            if (!deduplicatedBlogs) throw new Error(`blogs not found`)
-            return deduplicatedBlogs as unknown as PopulatedCardBlog[]
-        } catch (err) {
-            throw err
+            return buildCursorPage(records, pageSize, 'createdAt', after) as unknown as BlogCursorPage
+        } catch (error) {
+            logFailure('resolver.blog.search_page.failed', error)
+            throw new ApolloError('Unable to load blog search page')
         }
     }
     /**

@@ -3,6 +3,7 @@ import { logFailure } from '../services/LogService';
 import {
   Resolver,
   Authorized,
+  Int,
   Query,
   Arg,
   Ctx,
@@ -25,6 +26,13 @@ import {
 } from "../interfaces/conversation.interface";
 import mongoose from "mongoose";
 import { canReceiveMessage } from "../services/subscriptionAccess";
+import {
+  buildCursorPage,
+  buildCursorConstraint,
+  combineCursorConstraint,
+  normalizePageSize,
+} from "../services/cursorPagination";
+import { MessageCursorPage } from "../dtos/paginatedResults";
 
 @Resolver()
 export default class MessageResolvers {
@@ -63,6 +71,47 @@ export default class MessageResolvers {
       return messages;
     } catch (error) {
       logFailure('message.list.failed', error)
+      throw new GraphQLError("Unable to load messages");
+    }
+  }
+
+  @Query(() => MessageCursorPage)
+  async messagesPage(
+    @Ctx() { user }: TContext,
+    @Arg("conversationId") conversationId: string,
+    @Arg("first", () => Int, { nullable: true }) first?: number,
+    @Arg("after", { nullable: true }) after?: string
+  ): Promise<MessageCursorPage> {
+    if (!user) throw new AuthenticationError("Not authorized");
+
+    const pageSize = normalizePageSize(first);
+    const cursorFilter = buildCursorConstraint(after, "desc");
+    const filter = combineCursorConstraint({ conversationId }, cursorFilter);
+
+    try {
+      const conversation = await ConversationModel.findOne({
+        _id: conversationId,
+        participantUserIds: user._id.toString(),
+      })
+        .select("_id")
+        .exec();
+      if (!conversation) throw new AuthenticationError("Not authorized");
+
+      const records = await MessageModel.find(filter)
+        .populate({
+          path: "sender",
+          model: "User",
+          select: "_id name username photo",
+        })
+        .select("_id body sender senderId createdAt updatedAt")
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(pageSize + 1)
+        .exec();
+
+      return buildCursorPage(records, pageSize, "createdAt", after) as unknown as MessageCursorPage;
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error;
+      logFailure("message.page.failed", error);
       throw new GraphQLError("Unable to load messages");
     }
   }

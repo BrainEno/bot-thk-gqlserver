@@ -1,4 +1,4 @@
-import { prop, Ref } from "@typegoose/typegoose";
+import { index, prop, Ref } from "@typegoose/typegoose";
 import { Max, Min } from "class-validator";
 import { ObjectIdScalar as ObjectId } from "../utils/ObjectIdScalar";
 import { Types } from "mongoose";
@@ -7,6 +7,7 @@ import { Field, ObjectType } from "type-graphql";
 import { User } from "./user";
 import { Conversation } from "./conversation";
 
+@index({ conversationId: 1, createdAt: -1, _id: -1 })
 @ObjectType()
 export class Message {
   @Field(() => ObjectId)

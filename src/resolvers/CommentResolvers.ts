@@ -2,13 +2,24 @@ import { logFailure } from '../services/LogService'
 import {
     Arg,
     Ctx,
+    Int,
     Mutation,
     Query,
     Resolver,
 } from 'type-graphql'
 import { TContext } from '../types'
 import { publishEvent, Topic } from '../topic'
-import { AuthenticationError } from '../errors/graphqlErrors'
+import { ApolloError, AuthenticationError } from '../errors/graphqlErrors'
+import {
+    buildCursorPage,
+    buildCursorConstraint,
+    combineCursorConstraint,
+    normalizePageSize,
+} from '../services/cursorPagination'
+import {
+    CommentCursorPage,
+    CommentReplyCursorPage,
+} from '../dtos/paginatedResults'
 import { BlogModel } from '../models'
 import { Comment, CommentModel } from '../entities/comment'
 import { toObjectId } from '../utils/toObjectId'
@@ -48,6 +59,68 @@ export default class CommentResolvers {
         } catch (error) {
             logFailure('resolver.comment.operation.failed', error)
             return []
+        }
+    }
+
+    @Query(() => CommentCursorPage)
+    async blogCommentsPage(
+        @Arg('blogId') blogId: string,
+        @Arg('first', () => Int, { nullable: true }) first?: number,
+        @Arg('after', { nullable: true }) after?: string
+    ): Promise<CommentCursorPage> {
+        const pageSize = normalizePageSize(first)
+        const cursorFilter = buildCursorConstraint(after, 'asc')
+        const baseFilter = {
+            atBlog: blogId,
+            $or: [{ replyTo: { $exists: false } }, { replyTo: null }],
+        }
+        const filter = combineCursorConstraint(baseFilter, cursorFilter)
+
+        try {
+            const records = await CommentModel.find(filter)
+                .populate({
+                    path: 'by',
+                    model: 'User',
+                    select: '_id name username photo',
+                })
+                .select('_id content by createdAt updatedAt')
+                .sort({ createdAt: 1, _id: 1 })
+                .limit(pageSize + 1)
+                .exec()
+
+            return buildCursorPage(records, pageSize, 'createdAt', after) as unknown as CommentCursorPage
+        } catch (error) {
+            logFailure('resolver.comment.page.failed', error)
+            throw new ApolloError('Unable to load comment page')
+        }
+    }
+
+    @Query(() => CommentReplyCursorPage)
+    async commentRepliesPage(
+        @Arg('commentId') commentId: string,
+        @Arg('first', () => Int, { nullable: true }) first?: number,
+        @Arg('after', { nullable: true }) after?: string
+    ): Promise<CommentReplyCursorPage> {
+        const pageSize = normalizePageSize(first)
+        const cursorFilter = buildCursorConstraint(after, 'asc')
+        const filter = combineCursorConstraint({ replyTo: commentId }, cursorFilter)
+
+        try {
+            const records = await CommentModel.find(filter)
+                .populate({
+                    path: 'by',
+                    model: 'User',
+                    select: '_id name username photo',
+                })
+                .select('_id content by createdAt updatedAt')
+                .sort({ createdAt: 1, _id: 1 })
+                .limit(pageSize + 1)
+                .exec()
+
+            return buildCursorPage(records, pageSize, 'createdAt', after) as unknown as CommentReplyCursorPage
+        } catch (error) {
+            logFailure('resolver.comment.replies_page.failed', error)
+            throw new ApolloError('Unable to load comment replies')
         }
     }
 

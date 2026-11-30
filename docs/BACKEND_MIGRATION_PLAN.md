@@ -18,6 +18,8 @@
 
 后续 schema 隐私加固从运行时 `User` GraphQL 类型移除了 `resetPasswordLink`，但保留 Typegoose 持久化字段以兼容已有数据；测试断言运行时 schema 不再暴露该字段。认证补充批次改为以 `tokenVersion` 条件原子递增来消费 refresh token，使同一 token 在并发重放下最多成功一次；同时统一字符串/ObjectId 用户 ID 比较，修复 self-follow 检查因引用类型不同而失效的问题。确定性回归测试覆盖并发 refresh 与 ID 归一化。最新本地 typecheck、lint、17 项 test、build 与 `git diff --check` 均通过。其他嵌套 GraphQL 类型的用户字段白名单审计仍待完成。
 
+本轮高频读取迁移新增 `blogsPage`、`searchBlogsPage`、`blogCommentsPage`、`commentRepliesPage`、`messagesPage` 和 `conversationsPage` 六个 additive 游标分页查询；旧数组查询保持原 schema/返回类型。游标以 UTC 时间戳和 ObjectId 组成稳定复合排序键，默认每页 20、上限 100，拒绝非法游标；新会话/消息页继续从认证上下文校验成员，并使用白名单分页 DTO。博客搜索改为转义正则元字符并限制查询长度。相关集合声明复合索引，`yarn db:indexes` 提供只创建、不删除索引的可重复数据库操作命令。下一步需在真实 MongoDB 上验证执行计划和索引构建耗时。
+
 早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
 
 本仓库中的 AI coding-agent 使用方式仅由根目录 `AGENTS.md` 与 [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md) 约定。这些是供开发代理阅读的协作说明，不构成后端运行时组件，也不代表需要在服务中部署 Agent。
