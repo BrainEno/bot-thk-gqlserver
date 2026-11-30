@@ -20,3 +20,15 @@ export class UserInputError extends ApolloError {
         this.name = 'UserInputError'
     }
 }
+
+export class RateLimitError extends ApolloError {
+    readonly retryAfterSeconds: number
+
+    constructor(retryAfterMs: number) {
+        const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1_000))
+        super('Too many requests. Please try again later.', 'TOO_MANY_REQUESTS')
+        this.name = 'RateLimitError'
+        this.retryAfterSeconds = retryAfterSeconds
+        Object.assign(this.extensions, { retryAfterSeconds })
+    }
+}
