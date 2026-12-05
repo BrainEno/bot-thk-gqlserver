@@ -7,6 +7,9 @@ import AuthResolvers from '../resolvers/AuthResolvers'
 import BlogResolvers from '../resolvers/BlogResolvers'
 import CatResolvers from '../resolvers/CatResolvers'
 import UserResolvers from '../resolvers/UserResolvers'
+import UserPrivacyResolvers from '../resolvers/UserPrivacyResolvers'
+import BlogCardResolvers from '../resolvers/BlogCardResolvers'
+import BlogFullResolvers from '../resolvers/BlogFullResolvers'
 import { Types } from 'mongoose'
 import { ObjectIdScalar } from './ObjectIdScalar'
 import TagResolvers from '../resolvers/TagResolvers'
@@ -22,6 +25,9 @@ export const createSchema = () =>
         resolvers: [
             AuthResolvers,
             UserResolvers,
+            UserPrivacyResolvers,
+            BlogCardResolvers,
+            BlogFullResolvers,
             BlogResolvers,
             CatResolvers,
             TagResolvers,

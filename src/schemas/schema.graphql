@@ -34,17 +34,17 @@ type User {
   _id: ObjectId!
   username: String!
   name: String!
-  email: String!
+  email: String
   profile: String!
   about: String
-  role: String!
+  role: String
   photo: String!
-  commented: [Comment!]!
-  likedBlogs: [Blog!]!
-  followings: [User!]!
-  followers: [User!]!
-  followingIds: [String!]!
-  followerIds: [String!]!
+  commented: [Comment!]
+  likedBlogs: [Blog!]
+  followings: [User!]
+  followers: [User!]
+  followingIds: [String!]
+  followerIds: [String!]
   createdAt: DateTimeISO!
   updatedAt: DateTimeISO
 }

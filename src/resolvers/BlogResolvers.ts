@@ -48,12 +48,9 @@ class BlogResolvers {
     async listBlogsWithCatTag(): Promise<PopulatedCardBlog[]> {
         try {
             const blogs = await BlogModel.find({ active: true })
-                .populate('categories', '_id name slug')
-                .populate('tags', '_id name slug')
-                .populate('author', '_id name username profile')
                 .sort({ createdAt: -1 })
                 .select(
-                    '_id title mtitle author imageUri slug description categories tags createdAt updatedAt'
+                    '_id title mtitle author imageUri slug description tags createdAt updatedAt'
                 )
                 .exec()
             return blogs as unknown as PopulatedCardBlog[]
@@ -74,11 +71,8 @@ class BlogResolvers {
 
         try {
             const records = await BlogModel.find(filter)
-                .populate('categories', '_id name slug')
-                .populate('tags', '_id name slug')
-                .populate('author', '_id name username photo profile')
                 .select(
-                    '_id title mtitle author imageUri slug description categories tags createdAt updatedAt'
+                    '_id title mtitle author imageUri slug description tags createdAt updatedAt'
                 )
                 .sort({ createdAt: -1, _id: -1 })
                 .limit(pageSize + 1)
@@ -103,9 +97,6 @@ class BlogResolvers {
             }
 
             const blog = (await BlogModel.findOne({ slug })
-                .populate('categories', '_id name slug')
-                .populate('tags', '_id name slug')
-                .populate('author', '_id name username')
                 .populate('likedBy', '_id name')
                 .sort({ createdAt: -1 })
                 .select(
@@ -132,9 +123,6 @@ class BlogResolvers {
                 throw new UserInputError('blogId can not be null')
             }
             const blog = await BlogModel.findOne({ _id: blogId })
-                .populate('categories', '_id name slug')
-                .populate('tags', '_id name slug')
-                .populate('author', '_id name username')
                 .populate('likedBy', '_id name')
                 .sort({ createdAt: -1 })
                 .select(
@@ -162,9 +150,7 @@ class BlogResolvers {
                 active: true,
                 $or: [{ title: regex }, { description: regex }],
             })
-                .populate('author', 'name photo')
-                .populate('tags', 'name slug')
-                .select('slug title description createdAt tags imageUri')
+                .select('_id author slug title description createdAt tags imageUri')
                 .sort({ createdAt: -1, _id: -1 })
                 .exec()
 
@@ -198,10 +184,8 @@ class BlogResolvers {
 
         try {
             const records = await BlogModel.find(filter)
-                .populate('tags', '_id name slug')
-                .populate('author', '_id name username photo profile')
                 .select(
-                    '_id title mtitle author imageUri slug description categories tags createdAt updatedAt'
+                    '_id title mtitle author imageUri slug description tags createdAt updatedAt'
                 )
                 .sort({ createdAt: -1, _id: -1 })
                 .limit(pageSize + 1)
@@ -240,8 +224,7 @@ class BlogResolvers {
                 active: true,
             })
                 .limit(limit ?? 3)
-                .populate('tags', 'name slug')
-                .select('slug title imageUri createdAt updatedAt tags')
+                .select('_id author slug title description imageUri createdAt updatedAt tags')
                 .exec()
 
             if (!blogs)
@@ -277,9 +260,6 @@ class BlogResolvers {
             const blogs = (await BlogModel.find({
                 author: id,
             })
-                .populate('tags', 'name slug')
-                .populate('categories', 'name slug')
-                .populate('author', 'name username')
                 .select(
                     '_id slug title tags categories author imageUri createdAt description active'
                 )
@@ -320,9 +300,6 @@ class BlogResolvers {
             const blogs = (await BlogModel.find({
                 likedBy: id,
             })
-                .populate('tags', 'name slug')
-                .populate('categories', 'name slug')
-                .populate('author', 'name username')
                 .select(
                     '_id slug title tags categories author imageUri createdAt description active'
                 )

@@ -3,9 +3,13 @@ import { Request as SSERequest } from 'graphql-sse'
 import type { Request, Response } from 'express'
 import { TContext, UserPayload } from '../types'
 import { extractBearerToken } from '../utils/authToken'
+import { createRequestLoaders } from '../services/requestLoaders'
 
 export const getDynamicContext = async (request: SSERequest) => {
-    return { user: verifyAccessToken(request.headers.get('authorization')) }
+    return {
+        user: verifyAccessToken(request.headers.get('authorization')),
+        loaders: createRequestLoaders(),
+    }
 }
 
 export const context = async ({ req, res }: { req: Request; res: Response }): Promise<TContext> => {
@@ -14,6 +18,7 @@ export const context = async ({ req, res }: { req: Request; res: Response }): Pr
         res,
         requestId: String(res.locals.requestId ?? 'unknown'),
         user: verifyAccessToken(req.headers.authorization),
+        loaders: createRequestLoaders(),
     }
 }
 

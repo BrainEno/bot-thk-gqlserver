@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
+import { buildSchema, printSchema } from 'graphql'
 import { createSchema } from '../src/utils/createSchema'
+
+test('the checked-in GraphQL SDL snapshot matches the executable runtime schema', () => {
+    process.env.NODE_ENV = 'test'
+    const runtimeSchema = printSchema(createSchema())
+    const snapshotPath = path.resolve(process.cwd(), 'src/schemas/schema.graphql')
+    const snapshot = buildSchema(readFileSync(snapshotPath, 'utf8'))
+
+    assert.equal(printSchema(snapshot), runtimeSchema)
+})
 
 test('public profile schema omits private email and relationship fields', () => {
     process.env.NODE_ENV = 'test'
