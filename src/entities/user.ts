@@ -50,7 +50,7 @@ export class User extends TimeStamps {
         unique: true,
         lowercase: true,
     })
-    @Field()
+    @Field({ nullable: true })
     @IsEmail()
     @Length(1, 50, { message: '邮箱地址不能为空' })
     email: string
@@ -70,7 +70,7 @@ export class User extends TimeStamps {
     about?: string
 
     @prop({ nullable: false, default: '0', trim: true })
-    @Field()
+    @Field({ nullable: true })
     role: string
 
     @prop({
@@ -88,27 +88,27 @@ export class User extends TimeStamps {
     resetPasswordLink: string
 
     @prop({ ref: 'Comment' })
-    @Field(() => [Comment])
+    @Field(() => [Comment], { nullable: true })
     commented: Ref<Comment>[]
 
     @prop({ ref: 'Blog' })
-    @Field(() => [Blog])
+    @Field(() => [Blog], { nullable: true })
     likedBlogs: Ref<Blog>[]
 
     @prop({ ref: 'User' })
-    @Field(() => [User])
+    @Field(() => [User], { nullable: true })
     followings: Ref<User>[]
 
     @prop({ ref: 'User' })
-    @Field(() => [User])
+    @Field(() => [User], { nullable: true })
     followers: Ref<User>[]
 
     @prop(() => [String])
-    @Field(() => [String])
+    @Field(() => [String], { nullable: true })
     followingIds: string[]
 
     @prop(() => [String])
-    @Field(() => [String])
+    @Field(() => [String], { nullable: true })
     followerIds: string[]
 
     @Field(() => Date)

@@ -22,6 +22,10 @@
 
 本轮随后将分页验证从 schema/纯函数扩展为 MongoDB-backed integration test：CI 的 MongoDB 8 service 中实际创建/检查复合索引，并执行博客同时间戳游标翻页、草稿隐藏、博客搜索、评论/回复分页、消息成员授权及会话成员过滤。集成测试使用独立临时数据库，结束后删除数据库；没有配置 `MONGODB_URI` 的本地环境会明确 skip（CI 测试步骤已配置 URI）。为回复分页新增 `{ replyTo, createdAt, _id }` 索引，避免该路径仅依赖排序字段索引。
 
+本轮用户字段隐私策略进一步同步到 TypeGraphQL 生成的 `src/schemas/schema.graphql`：受保护的 `User` 字段保持原名和标量/列表项类型，仅在字段边界允许 `null`，不改动 DTO 或持久化字段。新增确定性 schema 契约测试，将可执行运行时 schema 与仓库 SDL 经 GraphQL parser/printer 规范化后逐字比较，防止之后迁移只更新 resolver/entity 而遗忘静态契约快照。
+
+本轮开始落实此前路线图中的 DataLoader 项：新增 `src/services/requestLoaders.ts`，由 HTTP 与 SSE GraphQL context 分别创建 request-scoped 的用户、标签、分类引用批量加载器；将 `PopulatedCardBlog` 与 `PopulatedBlog` 的作者/标签/分类从选中查询路径上的重复 populate 改为 field resolver 按需批量读取，并为缺引用的用户/标签查询保持最小 projection。批量查询每次最多提交 500 个 ObjectId；没有改变 GraphQL DTO/schema、Mongo 持久化结构和客户端字段名。新增可注入 repository 的确定性单测及 GraphQL sibling-object 执行测试，覆盖 key 顺序、重复与 miss 缓存、请求隔离、错误恢复、mutation cache 操作、已填充引用透传、非法引用 fail-closed 与大批量分块；另加 MongoDB opt-in 集成测试检查真实模型 projection 和 loader-backed GraphQL execution。其他评论、会话和消息关系仍需各自分批迁移，不能据此标记整个 autopopulate/DataLoader 待办完成。
+
 本轮认证滥用防护为 register、login、forgotPassword、resetPassword、refreshToken 接入 MongoDB 原子固定窗口限流。计数器按操作和固定时间窗分桶，由 MongoDB TTL index 清理；身份使用 `ACCESS_TOKEN_SECRET` 做 HMAC-SHA256 后入库，不存原始 IP。策略分别限制 5/15 分钟、10/10 分钟、5/小时、5/小时、30/分钟；客户端 IP 从 Express 解析结果或 socket 读取，不直接信任客户端转发头。超限返回 `TOO_MANY_REQUESTS` 与 `retryAfterSeconds`，限流存储不可用时 fail closed 并只记录错误类型。Node 单测覆盖窗口边界、并发 duplicate-key 恢复、策略隔离、脱敏身份、错误映射和代理头处理；CI MongoDB 集成再覆盖并发计数、TTL 索引与 GraphQL resolver 实际阻断。
 
 早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、非认证写路径限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
@@ -55,7 +59,7 @@
 ### P2：架构、质量与运维
 
 - Redis PubSub 未启用、订阅授权/数据保留策略未定；SSE context 与 GraphQL 主链路不一致。见 #30、#46。
-- autopopulate 造成不可控查询展开，DataLoader 尚未落地；关系/会话数据重复存储。见 #27、#38、#45。
+- autopopulate/显式 populate 仍分散在多类关系查询中；DataLoader 已先覆盖博客作者、标签、分类，评论、会话、消息等关系仍待迁移；关系/会话数据重复存储。见 #27、#38、#45。
 - 手写 SDL 与运行时 schema 可能漂移；复杂度门限和错误语义不统一；对象 ID、已读字段、slug 唯一约束等有明确缺陷。见 #31–#37、#47。
 - 环境变量无模板/校验且 dotenv 多次加载；依赖含 EOL、幻影/未用依赖；TS 断言过多；lint 缺少有效约束；没有健康探针、优雅停机和可观测性。见 #39–#44。
 

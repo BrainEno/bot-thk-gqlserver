@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { User } from './entities/user';
+import { RequestLoaders } from './services/requestLoaders';
 
 export type UserPayload = Pick<
   User,
@@ -11,4 +12,5 @@ export type TContext = {
   res: Response;
   user: UserPayload | null;
   requestId: string;
+  loaders: RequestLoaders;
 };
