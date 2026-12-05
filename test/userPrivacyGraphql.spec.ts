@@ -7,9 +7,17 @@ import {
 } from 'graphql'
 import { Types } from 'mongoose'
 import { User } from '../src/entities/user'
+import { UserModel } from '../src/models'
 import { USER_PRIVATE_FIELDS } from '../src/services/userFieldAccess'
 import { UserPayload } from '../src/types'
 import { createSchema } from '../src/utils/createSchema'
+
+let runtimeSchema: GraphQLSchema | undefined
+
+const getRuntimeSchema = (): GraphQLSchema => {
+    runtimeSchema ??= createSchema()
+    return runtimeSchema
+}
 
 const ownerId = new Types.ObjectId('6b0000000000000000000001')
 const otherId = new Types.ObjectId('6b0000000000000000000002')
@@ -32,8 +40,7 @@ const account = {
 } as unknown as User
 
 const buildFixtureSchema = (): GraphQLSchema => {
-    const runtimeSchema = createSchema()
-    const userType = runtimeSchema.getType('User')
+    const userType = getRuntimeSchema().getType('User')
     assert.ok(userType instanceof GraphQLObjectType)
 
     const query = new GraphQLObjectType({
@@ -96,6 +103,61 @@ test('private fields are masked at direct and nested User object boundaries', as
     }
 })
 
+test('private fields work when TypeGraphQL converts a Mongoose document to User', async () => {
+    process.env.NODE_ENV = 'test'
+    const accountDocument = new UserModel({
+        _id: ownerId,
+        username: 'privacy-owner',
+        name: 'Privacy Owner',
+        email: 'private@example.test',
+        profile: 'https://example.test/u/privacy-owner',
+        role: '0',
+        followingIds: [otherId.toString()],
+        followerIds: [otherId.toString()],
+    })
+    const userType = getRuntimeSchema().getType('User')
+    assert.ok(userType instanceof GraphQLObjectType)
+    const schema = new GraphQLSchema({
+        query: new GraphQLObjectType({
+            name: 'MongooseUserPrivacyFixtureQuery',
+            fields: {
+                mongoDocument: { type: userType, resolve: () => accountDocument },
+            },
+        }),
+    })
+    const query = 'query { mongoDocument { email role followingIds followerIds } }'
+
+    const ownerResult = await graphql({
+        schema,
+        source: query,
+        contextValue: contextFor(ownerId),
+    })
+    assert.deepEqual(ownerResult.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(ownerResult.data)), {
+        mongoDocument: {
+            email: 'private@example.test',
+            role: '0',
+            followingIds: [otherId.toString()],
+            followerIds: [otherId.toString()],
+        },
+    })
+
+    const publicResult = await graphql({
+        schema,
+        source: query,
+        contextValue: contextFor(otherId),
+    })
+    assert.deepEqual(publicResult.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(publicResult.data)), {
+        mongoDocument: {
+            email: null,
+            role: null,
+            followingIds: null,
+            followerIds: null,
+        },
+    })
+})
+
 test('all entity relationship arrays are nullable and masked on public nested Users', async () => {
     process.env.NODE_ENV = 'test'
     const schema = buildFixtureSchema()
@@ -120,7 +182,7 @@ test('all entity relationship arrays are nullable and masked on public nested Us
 
 test('all access-controlled field names have executable schema resolvers', () => {
     process.env.NODE_ENV = 'test'
-    const schema = createSchema()
+    const schema = getRuntimeSchema()
     const userType = schema.getType('User')
     assert.ok(userType instanceof GraphQLObjectType)
     const fields = userType.getFields()

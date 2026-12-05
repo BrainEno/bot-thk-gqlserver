@@ -3,7 +3,7 @@ import { Blog } from '../entities/blog'
 import { Comment } from '../entities/comment'
 import { User } from '../entities/user'
 import { TContext } from '../types'
-import { canViewPrivateUserFields } from '../services/userFieldAccess'
+import { canViewPrivateUserFields, readUserAccountField } from '../services/userFieldAccess'
 
 @Resolver(() => User)
 export default class UserPrivacyResolvers {
@@ -13,7 +13,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ): string | null {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.email ?? null
+        return (readUserAccountField(account, 'email') as string | null | undefined) ?? null
     }
 
     @FieldResolver(() => String, { nullable: true })
@@ -22,7 +22,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ): string | null {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.role ?? null
+        return (readUserAccountField(account, 'role') as string | null | undefined) ?? null
     }
 
     @FieldResolver(() => [String], { nullable: true })
@@ -31,7 +31,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ): string[] | null {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.followingIds ?? []
+        return (readUserAccountField(account, 'followingIds') as string[] | null | undefined) ?? []
     }
 
     @FieldResolver(() => [String], { nullable: true })
@@ -40,7 +40,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ): string[] | null {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.followerIds ?? []
+        return (readUserAccountField(account, 'followerIds') as string[] | null | undefined) ?? []
     }
 
     @FieldResolver(() => [Comment], { nullable: true })
@@ -49,7 +49,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ) {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.commented ?? []
+        return readUserAccountField(account, 'commented') ?? []
     }
 
     @FieldResolver(() => [Blog], { nullable: true })
@@ -58,7 +58,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ) {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.likedBlogs ?? []
+        return readUserAccountField(account, 'likedBlogs') ?? []
     }
 
     @FieldResolver(() => [User], { nullable: true })
@@ -67,7 +67,7 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ) {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.followings ?? []
+        return readUserAccountField(account, 'followings') ?? []
     }
 
     @FieldResolver(() => [User], { nullable: true })
@@ -76,6 +76,6 @@ export default class UserPrivacyResolvers {
         @Ctx() { user: viewer }: TContext
     ) {
         if (!canViewPrivateUserFields(account, viewer)) return null
-        return account.followers ?? []
+        return readUserAccountField(account, 'followers') ?? []
     }
 }
