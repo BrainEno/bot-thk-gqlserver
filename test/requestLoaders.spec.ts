@@ -5,6 +5,7 @@ import { Types } from 'mongoose'
 import { Category } from '../src/entities/category'
 import { Tag } from '../src/entities/tag'
 import { User } from '../src/entities/user'
+import { CommentModel } from '../src/entities/comment'
 import {
     createRequestLoaders,
     MAX_REFERENCE_BATCH_SIZE,
@@ -230,7 +231,7 @@ test('an ID-only object wrapper is loaded instead of being mistaken for populate
     assert.deepEqual(repo.calls.tags, [[tagIdA.toString()]])
 })
 
-test('reference ID extraction accepts raw and populated IDs but rejects malformed values', () => {
+test('reference ID extraction accepts raw and populated IDs but rejects malformed IDs', () => {
     assert.equal(referenceId(userIdA), userIdA.toString())
     assert.equal(referenceId(userIdA.toString()), userIdA.toString())
     assert.equal(referenceId({ _id: userIdA }), userIdA.toString())
@@ -239,6 +240,73 @@ test('reference ID extraction accepts raw and populated IDs but rejects malforme
     assert.equal(referenceId({ _id: 'bad-id' }), null)
     assert.equal(referenceId(null), null)
     assert.equal(referenceId(undefined), null)
+})
+
+test('comment authors are batched only when selected, using Mongoose reference documents', async () => {
+    const commentType = runtimeSchema.getType('Comment')
+    assert.ok(commentType instanceof GraphQLObjectType)
+    const commentIdA = new Types.ObjectId('750000000000000000000001')
+    const commentIdB = new Types.ObjectId('750000000000000000000002')
+    const comments = [
+        new CommentModel({ _id: commentIdA, content: 'A', by: userIdA, createdAt: new Date() }),
+        new CommentModel({ _id: commentIdB, content: 'B', by: userIdB, createdAt: new Date() }),
+    ]
+    const schema = new GraphQLSchema({
+        query: new GraphQLObjectType({
+            name: 'CommentLoaderFixtureQuery',
+            fields: {
+                comments: {
+                    type: new GraphQLList(commentType),
+                    resolve: () => comments,
+                },
+            },
+        }),
+    })
+    const calls: string[][] = []
+    const loaders = createRequestLoaders({
+        usersByIds: async (ids) => {
+            calls.push(ids.map(String))
+            return [user(userIdB, 'User B'), user(userIdA, 'User A')]
+        },
+        tagsByIds: async () => [],
+        categoriesByIds: async () => [],
+    })
+
+    const selectedAuthors = await graphql({
+        schema,
+        source: '{ comments { content by { name email } } }',
+        contextValue: { user: null, loaders },
+    })
+    assert.deepEqual(selectedAuthors.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(selectedAuthors.data)), {
+        comments: [
+            { content: 'A', by: { name: 'User A', email: null } },
+            { content: 'B', by: { name: 'User B', email: null } },
+        ],
+    })
+    assert.deepEqual(calls, [[userIdA.toString(), userIdB.toString()]])
+
+    calls.length = 0
+    const unselectedAuthors = await graphql({
+        schema,
+        source: '{ comments { content } }',
+        contextValue: {
+            user: null,
+            loaders: createRequestLoaders({
+                usersByIds: async (ids) => {
+                    calls.push(ids.map(String))
+                    return []
+                },
+                tagsByIds: async () => [],
+                categoriesByIds: async () => [],
+            }),
+        },
+    })
+    assert.deepEqual(unselectedAuthors.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(unselectedAuthors.data)), {
+        comments: [{ content: 'A' }, { content: 'B' }],
+    })
+    assert.deepEqual(calls, [])
 })
 
 const createCardFixtureSchema = () => {

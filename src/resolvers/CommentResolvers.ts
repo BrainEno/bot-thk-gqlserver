@@ -2,10 +2,12 @@ import { logFailure } from '../services/LogService'
 import {
     Arg,
     Ctx,
+    FieldResolver,
     Int,
     Mutation,
     Query,
     Resolver,
+    Root,
 } from 'type-graphql'
 import { TContext } from '../types'
 import { publishEvent, Topic } from '../topic'
@@ -22,10 +24,26 @@ import {
 } from '../dtos/paginatedResults'
 import { BlogModel } from '../models'
 import { Comment, CommentModel } from '../entities/comment'
+import { User } from '../entities/user'
+import { resolveReference } from '../services/resolveReferences'
 import { toObjectId } from '../utils/toObjectId'
 
-@Resolver()
+@Resolver(() => Comment)
 export default class CommentResolvers {
+    @FieldResolver(() => User)
+    async by(
+        @Root() comment: Comment,
+        @Ctx() { loaders }: TContext
+    ): Promise<User> {
+        // TypeGraphQL copies Mongoose documents into the target class. In that
+        // copied value, document fields live under `_doc` rather than getters.
+        const source = comment as Comment & { _doc?: Record<string, unknown> }
+        const reference = comment.by ?? source._doc?.by
+        const author = await resolveReference(reference, loaders.users)
+        if (!author) throw new Error('Comment author reference is unavailable')
+        return author as User
+    }
+
     @Query(() => [Comment])
     async blogComments(@Arg('blogId') blogId: string) {
         try {
@@ -33,19 +51,6 @@ export default class CommentResolvers {
                 .populate({
                     path: 'replies',
                     model: 'Comment',
-                    populate: [
-                        '_id content createdAt updatedAt',
-                        {
-                            path: 'by',
-                            model: 'User',
-                            populate: ['_id name photo'],
-                        },
-                    ],
-                })
-                .populate({
-                    path: 'by',
-                    model: 'User',
-                    populate: ['_id name photo'],
                 })
                 .populate({
                     path: 'atBlog',
@@ -78,11 +83,6 @@ export default class CommentResolvers {
 
         try {
             const records = await CommentModel.find(filter)
-                .populate({
-                    path: 'by',
-                    model: 'User',
-                    select: '_id name username photo',
-                })
                 .select('_id content by createdAt updatedAt')
                 .sort({ createdAt: 1, _id: 1 })
                 .limit(pageSize + 1)
@@ -107,11 +107,6 @@ export default class CommentResolvers {
 
         try {
             const records = await CommentModel.find(filter)
-                .populate({
-                    path: 'by',
-                    model: 'User',
-                    select: '_id name username photo',
-                })
                 .select('_id content by createdAt updatedAt')
                 .sort({ createdAt: 1, _id: 1 })
                 .limit(pageSize + 1)
@@ -165,12 +160,6 @@ export default class CommentResolvers {
         })
 
         await comment.populate({
-            path: 'by',
-            model: 'User',
-            populate: ['_id name photo'],
-        })
-
-        await comment.populate({
             path: 'atBlog',
             model: 'Blog',
             populate: ['_id title'],
@@ -216,12 +205,6 @@ export default class CommentResolvers {
             repliedAt: commentId,
             commentedBy: user._id.toString(),
             dateTime: comment.createdAt.toString(),
-        })
-
-        await comment.populate({
-            path: 'by',
-            model: 'User',
-            populate: ['_id name photo'],
         })
 
         await comment.populate({
