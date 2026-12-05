@@ -135,7 +135,7 @@ test('Mongo-backed GraphQL user fields mask nested private values and preserve o
             contextValue: ownerContext,
         })
         assert.deepEqual(ownerResult.errors, undefined)
-        assert.deepEqual(ownerResult.data?.currentUser, {
+        assert.deepEqual(JSON.parse(JSON.stringify(ownerResult.data?.currentUser)), {
             email: 'private-owner@example.test',
             role: '0',
             followingIds: [otherUserId.toString()],
