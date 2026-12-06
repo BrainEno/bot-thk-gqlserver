@@ -46,6 +46,8 @@ const repositories = (overrides: Partial<ReferenceRepositories> = {}) => {
         categories: [] as string[][],
     }
     const defaults: ReferenceRepositories = {
+        blogsByIds: async () => [],
+        commentsByIds: async () => [],
         usersByIds: async (ids) => {
             calls.users.push(ids.map(String))
             return [user(userIdB, 'User B'), user(userIdA, 'User A')]

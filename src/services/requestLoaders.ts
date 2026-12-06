@@ -1,17 +1,21 @@
 import DataLoader from 'dataloader'
 import { Types } from 'mongoose'
+import { Blog } from '../entities/blog'
 import { Category } from '../entities/category'
+import { Comment, CommentModel } from '../entities/comment'
 import { Conversation } from '../entities/conversation'
 import { Message } from '../entities/message'
 import { Participant } from '../entities/participant'
 import { Tag } from '../entities/tag'
 import { User } from '../entities/user'
-import { CategoryModel, ConversationModel, MessageModel, ParticipantModel, TagModel, UserModel } from '../models'
+import { BlogModel, CategoryModel, ConversationModel, MessageModel, ParticipantModel, TagModel, UserModel } from '../models'
 import { toObjectId } from '../utils/toObjectId'
 
 export type BatchReferenceLoader<T> = DataLoader<string, T | null>
 
 export type ReferenceRepositories = {
+    blogsByIds(ids: Types.ObjectId[]): Promise<Blog[]>
+    commentsByIds(ids: Types.ObjectId[]): Promise<Comment[]>
     usersByIds(ids: Types.ObjectId[]): Promise<User[]>
     tagsByIds(ids: Types.ObjectId[]): Promise<Tag[]>
     categoriesByIds(ids: Types.ObjectId[]): Promise<Category[]>
@@ -23,6 +27,8 @@ export type ReferenceRepositories = {
 export const MAX_REFERENCE_BATCH_SIZE = 500
 
 export type RequestLoaders = {
+    blogs: BatchReferenceLoader<Blog>
+    comments: BatchReferenceLoader<Comment>
     users: BatchReferenceLoader<User>
     tags: BatchReferenceLoader<Tag>
     categories: BatchReferenceLoader<Category>
@@ -32,6 +38,15 @@ export type RequestLoaders = {
 }
 
 const defaultRepositories: ReferenceRepositories = {
+    blogsByIds: (ids) =>
+        BlogModel.find({ _id: { $in: ids } })
+            .select('_id title')
+            .setOptions({ autopopulate: false })
+            .exec(),
+    commentsByIds: (ids) =>
+        CommentModel.find({ _id: { $in: ids } })
+            .select('_id content by atBlog replyTo replies createdAt updatedAt')
+            .exec(),
     usersByIds: (ids) =>
         UserModel.find({ _id: { $in: ids } })
             .select('_id name username photo profile')
@@ -72,6 +87,8 @@ export const createRequestLoaders = (
 ): RequestLoaders => {
     const repositories: ReferenceRepositories = { ...defaultRepositories, ...overrides }
     return {
+        blogs: createBatchLoader(repositories.blogsByIds),
+        comments: createBatchLoader(repositories.commentsByIds),
         users: createBatchLoader(repositories.usersByIds),
         tags: createBatchLoader(repositories.tagsByIds),
         categories: createBatchLoader(repositories.categoriesByIds),

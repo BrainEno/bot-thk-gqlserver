@@ -13,35 +13,39 @@ when those fields are not selected. GraphQL field names and return DTOs are
 unchanged, and MongoDB reference fields are not rewritten.
 
 The migrated fields currently cover blog-card author/tag references,
-full-blog author/tag/category references, `Comment.by` authors, `Message.sender`,
-and entity-backed conversation fields (`Conversation.participants`,
-`Conversation.messages`, `Conversation.latestMessage`, `Participant.user`, and
-`Participant.conversation`).
+full-blog author/tag/category references, the entity-backed comment references
+`Comment.by`, `Comment.atBlog`, `Comment.replyTo`, and `Comment.replies`,
+`Message.sender`, and entity-backed conversation fields
+(`Conversation.participants`, `Conversation.messages`,
+`Conversation.latestMessage`, `Participant.user`, and `Participant.conversation`).
 Conversation list queries now return stored refs and resolve the selected edges
 with request-local participant/message/user loaders; participant and message
 ordering follows the stored reference arrays. Message sender resolution applies
 to message lists/pages and nested message objects, including messages returned in
-conversation events. All these fields load only when selected. The conversation
-cursor query still uses explicit populate because it returns dedicated page DTOs
-rather than Conversation/Participant entities; comment replies/blog refs remain
-another migration slice, and `deleteComment` retains its author lookup for the
-ownership check. `sendMessage` retains the conversation/participant populate
-needed to build its update event, while nested message senders resolve through
-the loader.
+conversation events. Comment entity relations use loaders for `blogComments`
+and new-comment/reply mutation results. All these fields load only when selected.
+Conversation and comment cursor queries still return dedicated page DTOs and keep
+their separate resolution paths. `deleteComment` now checks the stored author
+reference directly rather than populating a User; it still enforces ownership.
+`sendMessage` retains the conversation/participant population needed to build
+its update event, while nested message senders resolve through the loader.
 
 ## Runtime design
 
-`createRequestLoaders` creates independent DataLoader instances for users,
-tags, categories, conversations, messages, and participants. HTTP GraphQL context
+`createRequestLoaders` creates independent DataLoader instances for blogs,
+comments, users, tags, categories, conversations, messages, and participants.
+HTTP GraphQL context
 and GraphQL-SSE context each create a fresh loader set when a request/operation
 context is established. No loader is stored in a module-level singleton, shared
 between users, or reused across SSE operations.
 
-Each batch query uses an explicit projection. Users return only `_id`, `name`,
-`username`, `photo`, and `profile`; tags/categories return `_id`, `name`, and
-`slug`; conversations, messages, and participants return only the fields needed
-by their GraphQL entity contracts. Credentials and private account fields are
-not selected. The `User` privacy field resolvers continue to fail closed on
+Each batch query uses an explicit projection. Blogs return `_id` and `title` to
+match the prior comment-to-blog populate contract; comments return their scalar
+fields and reference IDs needed for nested comment selections. Users return only
+`_id`, `name`, `username`, `photo`, and `profile`; tags/categories return `_id`,
+`name`, and `slug`; conversations, messages, and participants return only the
+fields needed by their GraphQL entity contracts. Credentials and private account
+fields are not selected. The `User` privacy field resolvers continue to fail closed on
 partial user records; account-private values are not reconstructed from loader
 results.
 
@@ -110,12 +114,14 @@ keys, cache misses, batch failures and retries, mutation-time cache priming,
 invalid refs, batch-size boundaries, per-request cache isolation, and populated
 reference passthrough. GraphQL execution asserts that author/tag/category,
 participant, message, and user lookups batch across sibling objects only when
-selected; conversation relation tests cover key order, missing refs, cache
-isolation, retries, chunk limits, and populated passthrough. The Mongo
-integration test exercises conversation participants/messages and nested users
-against real model collections in addition to checking that account email,
-password hash, and salt are not selected. The privacy Mongo integration test
-also exercises nested comment-author resolution through request loaders. CI
+selected; conversation and comment relation tests cover key order, missing
+refs, cache isolation, retries, chunk limits, and populated passthrough.
+`test/commentReferenceLoadersMongo.integration.spec.ts` executes a real GraphQL
+`blogComments` query against comment, blog, and user documents in MongoDB. The
+other Mongo integration test exercises conversation participants/messages and
+nested users while checking that private account fields are not selected. The
+privacy Mongo integration test also exercises nested comment-author resolution.
+CI
 provides a MongoDB service URI;
 local execution without `MONGODB_URI` skips that integration case and does not
 claim a live database check.
@@ -131,9 +137,9 @@ performance.
 
 It does not remove the need for appropriate MongoDB indexes, bound result sizes,
 cursor pagination, or query complexity limits. This migration removes selected
-conversation-list participant/message population and selected message sender
-population in addition to the earlier blog/comment paths; it does not claim that
-every backend relationship or every remaining Mongoose populate call has been
-removed. Conversation cursor-page DTOs and deeper comment reply/blog references
-still use their own explicit resolution paths. Production query metrics should
+comment entity reply/article population and conversation-list
+participant/message population alongside the earlier blog/comment-author and
+message-sender paths; it does not claim that every backend relationship or every
+remaining Mongoose populate call has been removed. Cursor-page DTOs still use
+their separate projection and resolution paths. Production query metrics should
 compare database operations per response before extending the pattern further.

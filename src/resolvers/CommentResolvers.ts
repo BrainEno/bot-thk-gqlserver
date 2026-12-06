@@ -23,9 +23,10 @@ import {
     CommentReplyCursorPage,
 } from '../dtos/paginatedResults'
 import { BlogModel } from '../models'
+import { Blog } from '../entities/blog'
 import { Comment, CommentModel } from '../entities/comment'
 import { User } from '../entities/user'
-import { resolveReference } from '../services/resolveReferences'
+import { resolveReference, resolveReferenceList, sourceField } from '../services/resolveReferences'
 import { toObjectId } from '../utils/toObjectId'
 
 @Resolver(() => Comment)
@@ -35,29 +36,45 @@ export default class CommentResolvers {
         @Root() comment: Comment,
         @Ctx() { loaders }: TContext
     ): Promise<User> {
-        // TypeGraphQL copies Mongoose documents into the target class. In that
-        // copied value, document fields live under `_doc` rather than getters.
-        const source = comment as Comment & { _doc?: Record<string, unknown> }
-        const reference = comment.by ?? source._doc?.by
-        const author = await resolveReference(reference, loaders.users)
+        // TypeGraphQL copies Mongoose documents into the target class; sourceField
+        // handles both the class property and the original `_doc` backing value.
+        const author = await resolveReference(sourceField(comment, 'by'), loaders.users)
         if (!author) throw new Error('Comment author reference is unavailable')
         return author as User
+    }
+
+    @FieldResolver(() => Blog, { nullable: true })
+    atBlog(
+        @Root() comment: Comment,
+        @Ctx() { loaders }: TContext
+    ): Promise<Blog | null> {
+        return resolveReference(sourceField(comment, 'atBlog'), loaders.blogs)
+    }
+
+    @FieldResolver(() => Comment, { nullable: true })
+    replyTo(
+        @Root() comment: Comment,
+        @Ctx() { loaders }: TContext
+    ): Promise<Comment | null> {
+        return resolveReference(sourceField(comment, 'replyTo'), loaders.comments)
+    }
+
+    @FieldResolver(() => [Comment])
+    replies(
+        @Root() comment: Comment,
+        @Ctx() { loaders }: TContext
+    ): Promise<Comment[]> {
+        return resolveReferenceList(
+            sourceField(comment, 'replies') as unknown[] | undefined,
+            loaders.comments
+        )
     }
 
     @Query(() => [Comment])
     async blogComments(@Arg('blogId') blogId: string) {
         try {
             const comments = await CommentModel.find({ atBlog: blogId })
-                .populate({
-                    path: 'replies',
-                    model: 'Comment',
-                })
-                .populate({
-                    path: 'atBlog',
-                    model: 'Blog',
-                    populate: ['_id title'],
-                })
-                .populate('_id content createdAt updatedAt')
+                .select('_id content by atBlog replyTo replies createdAt updatedAt')
                 .exec()
             if (comments) return comments
             return []
@@ -159,12 +176,6 @@ export default class CommentResolvers {
             dateTime: comment.createdAt.toString(),
         })
 
-        await comment.populate({
-            path: 'atBlog',
-            model: 'Blog',
-            populate: ['_id title'],
-        })
-
         return comment
     }
 
@@ -207,12 +218,6 @@ export default class CommentResolvers {
             dateTime: comment.createdAt.toString(),
         })
 
-        await comment.populate({
-            path: 'replyTo',
-            model: 'Comment',
-            populate: ['_id'],
-        })
-
         return comment
     }
 
@@ -225,25 +230,14 @@ export default class CommentResolvers {
             throw new AuthenticationError('Not authorized')
         }
 
-        const commentToDel = await CommentModel.findById({
-            _id: commentId,
-        })
-            .populate({
-                path: 'by',
-                model: 'User',
-                populate: ['_id name'],
-            })
-            .populate({
-                path: 'atBlog',
-                model: 'Blog',
-                populate: ['_id title'],
-            })
-            .populate('_id content createdAt updatedAt')
+        const commentToDel = await CommentModel.findById(commentId)
+            .select('_id by atBlog replyTo')
             .exec()
 
         if (!commentToDel) return false
 
-        if (user._id.toString() !== commentToDel.by._id.toString()) {
+        const authorId = toObjectId(commentToDel.by).toString()
+        if (user._id.toString() !== authorId) {
             throw new AuthenticationError('Access denied')
         }
 
