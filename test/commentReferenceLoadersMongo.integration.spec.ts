@@ -165,7 +165,13 @@ test('comment reply, article, and author references execute through real MongoDB
                 loaders: createRequestLoaders(),
             },
         })
-        assert.ok(unauthorizedDelete.errors?.some((error) => error.message === 'Access denied'))
+        assert.ok(
+            unauthorizedDelete.errors?.some((error) => error.message === 'Access denied'),
+            `Unexpected unauthorized delete result: ${JSON.stringify({
+                errors: unauthorizedDelete.errors?.map((error) => error.message),
+                data: unauthorizedDelete.data,
+            })}`
+        )
 
         stage = 'verify author projection excludes private fields'
         const projectedUsers = await UserModel.find({ _id: { $in: [ownerId, replierId] } })
