@@ -24,7 +24,7 @@
 
 本轮用户字段隐私策略进一步同步到 TypeGraphQL 生成的 `src/schemas/schema.graphql`：受保护的 `User` 字段保持原名和标量/列表项类型，仅在字段边界允许 `null`，不改动 DTO 或持久化字段。新增确定性 schema 契约测试，将可执行运行时 schema 与仓库 SDL 经 GraphQL parser/printer 规范化后逐字比较，防止之后迁移只更新 resolver/entity 而遗忘静态契约快照。
 
-本轮开始落实此前路线图中的 DataLoader 项：新增 `src/services/requestLoaders.ts`，由 HTTP 与 SSE GraphQL context 分别创建 request-scoped 的用户、标签、分类引用批量加载器；将 `PopulatedCardBlog` 与 `PopulatedBlog` 的作者/标签/分类从选中查询路径上的重复 populate 改为 field resolver 按需批量读取，并为缺引用的用户/标签查询保持最小 projection。批量查询每次最多提交 500 个 ObjectId；没有改变 GraphQL DTO/schema、Mongo 持久化结构和客户端字段名。新增可注入 repository 的确定性单测及 GraphQL sibling-object 执行测试，覆盖 key 顺序、重复与 miss 缓存、请求隔离、错误恢复、mutation cache 操作、已填充引用透传、非法引用 fail-closed 与大批量分块；另加 MongoDB opt-in 集成测试检查真实模型 projection 和 loader-backed GraphQL execution。其他评论、会话和消息关系仍需各自分批迁移，不能据此标记整个 autopopulate/DataLoader 待办完成。
+本轮开始落实此前路线图中的 DataLoader 项：新增 `src/services/requestLoaders.ts`，由 HTTP 与 SSE GraphQL context 分别创建 request-scoped 的用户、标签、分类引用批量加载器；将 `PopulatedCardBlog` 与 `PopulatedBlog` 的作者/标签/分类从选中查询路径上的重复 populate 改为 field resolver 按需批量读取，并为缺引用的用户/标签查询保持最小 projection。批量查询每次最多提交 500 个 ObjectId；没有改变 GraphQL DTO/schema、Mongo 持久化结构和客户端字段名。新增可注入 repository 的确定性单测及 GraphQL sibling-object 执行测试，覆盖 key 顺序、重复与 miss 缓存、请求隔离、错误恢复、mutation cache 操作、已填充引用透传、非法引用 fail-closed 与大批量分块；另加 MongoDB opt-in 集成测试检查真实模型 projection 和 loader-backed GraphQL execution。随后将 `Comment.by` 作者引用迁入同一 request-scoped user loader：`blogComments`、评论/回复游标页以及新评论/回复 mutation 的作者只在 GraphQL 选择 `by` 时读取，跨 sibling comments 合并批次；保留 `deleteComment` 为所有权校验执行的作者读取，也保留评论列表所需的 replies/atBlog 查询。GraphQL in-memory 测试覆盖未选择时零用户读取、同批 key 顺序及 Mongoose 文档引用，Mongo privacy 集成路径也通过 loader 执行作者字段。会话参与者和消息发送者仍需各自迁移，不能据此标记整个 autopopulate/DataLoader 待办完成。
 
 本轮认证滥用防护为 register、login、forgotPassword、resetPassword、refreshToken 接入 MongoDB 原子固定窗口限流。计数器按操作和固定时间窗分桶，由 MongoDB TTL index 清理；身份使用 `ACCESS_TOKEN_SECRET` 做 HMAC-SHA256 后入库，不存原始 IP。策略分别限制 5/15 分钟、10/10 分钟、5/小时、5/小时、30/分钟；客户端 IP 从 Express 解析结果或 socket 读取，不直接信任客户端转发头。超限返回 `TOO_MANY_REQUESTS` 与 `retryAfterSeconds`，限流存储不可用时 fail closed 并只记录错误类型。Node 单测覆盖窗口边界、并发 duplicate-key 恢复、策略隔离、脱敏身份、错误映射和代理头处理；CI MongoDB 集成再覆盖并发计数、TTL 索引与 GraphQL resolver 实际阻断。
 
@@ -59,7 +59,7 @@
 ### P2：架构、质量与运维
 
 - Redis PubSub 未启用、订阅授权/数据保留策略未定；SSE context 与 GraphQL 主链路不一致。见 #30、#46。
-- autopopulate/显式 populate 仍分散在多类关系查询中；DataLoader 已先覆盖博客作者、标签、分类，评论、会话、消息等关系仍待迁移；关系/会话数据重复存储。见 #27、#38、#45。
+- autopopulate/显式 populate 仍分散在多类关系查询中；DataLoader 已覆盖博客作者、标签、分类和 `Comment.by` 作者，评论的 replies/atBlog 及会话参与者、消息发送者关系仍待迁移；关系/会话数据重复存储。见 #27、#38、#45。
 - 手写 SDL 与运行时 schema 可能漂移；复杂度门限和错误语义不统一；对象 ID、已读字段、slug 唯一约束等有明确缺陷。见 #31–#37、#47。
 - 环境变量无模板/校验且 dotenv 多次加载；依赖含 EOL、幻影/未用依赖；TS 断言过多；lint 缺少有效约束；没有健康探针、优雅停机和可观测性。见 #39–#44。
 

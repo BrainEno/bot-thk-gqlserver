@@ -6,6 +6,7 @@ import { createSchema } from '../src/utils/createSchema'
 import { CommentModel } from '../src/entities/comment'
 import { UserModel } from '../src/models'
 import { UserPayload } from '../src/types'
+import { createRequestLoaders } from '../src/services/requestLoaders'
 
 const mongoUri = process.env.MONGODB_URI
 
@@ -59,6 +60,7 @@ test('Mongo-backed GraphQL user fields mask nested private values and preserve o
 
         const schema = createSchema()
         const publicContext = {
+            loaders: createRequestLoaders(),
             user: {
                 _id: otherUserId,
                 name: 'Another User',
@@ -114,6 +116,7 @@ test('Mongo-backed GraphQL user fields mask nested private values and preserve o
 
         stage = 'execute the authenticated current-account projection'
         const ownerContext = {
+            loaders: createRequestLoaders(),
             user: {
                 _id: ownerId,
                 name: 'Privacy Owner',

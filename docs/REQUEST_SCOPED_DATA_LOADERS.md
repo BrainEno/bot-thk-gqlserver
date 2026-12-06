@@ -12,11 +12,15 @@ fields, centralizes safe projections, and removes category/author/tag reads
 when those fields are not selected. GraphQL field names and return DTOs are
 unchanged, and MongoDB reference fields are not rewritten.
 
-This first migration slice covers the `PopulatedCardBlog` view used by the
-existing blog list, search, related-blog, and cursor-page queries. Full-blog
-views, comments, conversation participants, and message sender fields are
-intentionally not moved in this batch. They have different nesting and
-authorization contracts and should be migrated as separate tested slices.
+The migrated fields currently cover blog-card author/tag references,
+full-blog author/tag/category references, and `Comment.by` author references.
+Comment author resolution applies to comment lists, cursor pages, replies, and
+new-comment/reply mutation results; it batches selected author lookups across
+sibling comments and avoids fetching authors when `by` is not selected. The
+comment list still explicitly loads reply and blog references, and
+`deleteComment` retains its author lookup for the ownership check. Conversation
+participants and message sender fields remain separate migration slices because
+they have distinct membership and authorization contracts.
 
 ## Runtime design
 
@@ -26,12 +30,12 @@ a fresh loader set when a request/operation context is established. No loader is
 stored in a module-level singleton, shared between users, or reused across SSE
 operations.
 
-The current resolver slice uses the user and tag loaders. Category batching is
-provided for subsequent typed relationship resolver migrations and has its own
-unit and MongoDB integration coverage. Each batch query uses an explicit
-projection: users return only `_id`, `name`, `username`, `photo`, and `profile`;
-tags and categories return `_id`, `name`, and `slug`. Credentials and private
-account fields are not selected.
+The migrated resolver slice uses the user, tag, and category loaders. Each
+batch query uses an explicit projection: users return only `_id`, `name`,
+`username`, `photo`, and `profile`; tags and categories return `_id`, `name`, and
+`slug`. Credentials and private account fields are not selected. The `User`
+privacy field resolvers continue to fail closed on these partial user records;
+account-private values are not accidentally reconstructed from loader results.
 
 A batch result is re-associated with its key by normalized Mongo ObjectId, not
 by the database result order. This matters because MongoDB `$in` result order is
@@ -97,10 +101,13 @@ controlled repositories. Cases include unordered database results, duplicate
 keys, cache misses, batch failures and retries, mutation-time cache priming,
 invalid refs, batch-size boundaries, per-request cache isolation, and populated
 reference passthrough. GraphQL execution asserts that authors/tags/categories
-are fetched once for sibling blog results rather than once per blog.
+are fetched once for sibling blog results rather than once per blog, and that
+comment authors are batched across sibling comments only when selected.
 `test/requestLoadersMongo.integration.spec.ts` checks actual model projections
 and real GraphQL field execution against MongoDB, including that account email,
-password hash, and salt are not selected. CI provides a MongoDB service URI;
+password hash, and salt are not selected. The privacy Mongo integration test
+also exercises nested comment-author resolution through request loaders. CI
+provides a MongoDB service URI;
 local execution without `MONGODB_URI` skips that integration case and does not
 claim a live database check.
 
