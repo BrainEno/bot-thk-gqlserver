@@ -6,6 +6,7 @@ import { Category } from '../src/entities/category'
 import { Tag } from '../src/entities/tag'
 import { User } from '../src/entities/user'
 import { CommentModel } from '../src/entities/comment'
+import { MessageModel } from '../src/models'
 import {
     createRequestLoaders,
     MAX_REFERENCE_BATCH_SIZE,
@@ -57,6 +58,9 @@ const repositories = (overrides: Partial<ReferenceRepositories> = {}) => {
             calls.categories.push(ids.map(String))
             return [category(categoryId, 'Category A')]
         },
+        conversationsByIds: async () => [],
+        messagesByIds: async () => [],
+        participantsByIds: async () => [],
     }
     return { calls, value: { ...defaults, ...overrides } }
 }
@@ -305,6 +309,90 @@ test('comment authors are batched only when selected, using Mongoose reference d
     assert.deepEqual(unselectedAuthors.errors, undefined)
     assert.deepEqual(JSON.parse(JSON.stringify(unselectedAuthors.data)), {
         comments: [{ content: 'A' }, { content: 'B' }],
+    })
+    assert.deepEqual(calls, [])
+})
+
+test('message senders are batched only when selected from Mongoose documents', async () => {
+    const messageType = runtimeSchema.getType('Message')
+    assert.ok(messageType instanceof GraphQLObjectType)
+    const conversationId = new Types.ObjectId('780000000000000000000001')
+    const messageIds = [
+        new Types.ObjectId('780000000000000000000002'),
+        new Types.ObjectId('780000000000000000000003'),
+    ]
+    const messages = [
+        new MessageModel({
+            _id: messageIds[0],
+            conversationId: conversationId.toString(),
+            sender: userIdA,
+            senderId: userIdA.toString(),
+            body: 'Message A',
+            createdAt: new Date(),
+        }),
+        new MessageModel({
+            _id: messageIds[1],
+            conversationId: conversationId.toString(),
+            sender: userIdB,
+            senderId: userIdB.toString(),
+            body: 'Message B',
+            createdAt: new Date(),
+        }),
+    ]
+    const schema = new GraphQLSchema({
+        query: new GraphQLObjectType({
+            name: 'MessageLoaderFixtureQuery',
+            fields: {
+                messages: {
+                    type: new GraphQLList(messageType),
+                    resolve: () => messages,
+                },
+            },
+        }),
+    })
+    const calls: string[][] = []
+    const loaders = createRequestLoaders({
+        usersByIds: async (ids) => {
+            calls.push(ids.map(String))
+            return [user(userIdB, 'User B'), user(userIdA, 'User A')]
+        },
+        tagsByIds: async () => [],
+        categoriesByIds: async () => [],
+    })
+
+    const selectedSenders = await graphql({
+        schema,
+        source: '{ messages { body sender { name email } } }',
+        contextValue: { user: null, loaders },
+    })
+    assert.deepEqual(selectedSenders.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(selectedSenders.data)), {
+        messages: [
+            { body: 'Message A', sender: { name: 'User A', email: null } },
+            { body: 'Message B', sender: { name: 'User B', email: null } },
+        ],
+    })
+    assert.deepEqual(calls, [[userIdA.toString(), userIdB.toString()]])
+
+    calls.length = 0
+    const unselectedSenders = await graphql({
+        schema,
+        source: '{ messages { body } }',
+        contextValue: {
+            user: null,
+            loaders: createRequestLoaders({
+                usersByIds: async (ids) => {
+                    calls.push(ids.map(String))
+                    return []
+                },
+                tagsByIds: async () => [],
+                categoriesByIds: async () => [],
+            }),
+        },
+    })
+    assert.deepEqual(unselectedSenders.errors, undefined)
+    assert.deepEqual(JSON.parse(JSON.stringify(unselectedSenders.data)), {
+        messages: [{ body: 'Message A' }, { body: 'Message B' }],
     })
     assert.deepEqual(calls, [])
 })

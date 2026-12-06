@@ -14,6 +14,7 @@ import { Types } from 'mongoose'
 import { ObjectIdScalar } from './ObjectIdScalar'
 import TagResolvers from '../resolvers/TagResolvers'
 import ConversationResolvers from '../resolvers/ConversationResolvers'
+import ParticipantResolvers from '../resolvers/ParticipantResolvers'
 import MessageResolvers from '../resolvers/MessageResolvers'
 import LikeResolvers from '../resolvers/LikeResolvers'
 import CommentResolvers from '../resolvers/CommentResolvers'
@@ -32,6 +33,7 @@ export const createSchema = () =>
             CatResolvers,
             TagResolvers,
             ConversationResolvers,
+            ParticipantResolvers,
             MessageResolvers,
             LikeResolvers,
             CommentResolvers,

@@ -13,29 +13,37 @@ when those fields are not selected. GraphQL field names and return DTOs are
 unchanged, and MongoDB reference fields are not rewritten.
 
 The migrated fields currently cover blog-card author/tag references,
-full-blog author/tag/category references, and `Comment.by` author references.
-Comment author resolution applies to comment lists, cursor pages, replies, and
-new-comment/reply mutation results; it batches selected author lookups across
-sibling comments and avoids fetching authors when `by` is not selected. The
-comment list still explicitly loads reply and blog references, and
-`deleteComment` retains its author lookup for the ownership check. Conversation
-participants and message sender fields remain separate migration slices because
-they have distinct membership and authorization contracts.
+full-blog author/tag/category references, `Comment.by` authors, `Message.sender`,
+and entity-backed conversation fields (`Conversation.participants`,
+`Conversation.messages`, `Conversation.latestMessage`, `Participant.user`, and
+`Participant.conversation`).
+Conversation list queries now return stored refs and resolve the selected edges
+with request-local participant/message/user loaders; participant and message
+ordering follows the stored reference arrays. Message sender resolution applies
+to message lists/pages and nested message objects, including messages returned in
+conversation events. All these fields load only when selected. The conversation
+cursor query still uses explicit populate because it returns dedicated page DTOs
+rather than Conversation/Participant entities; comment replies/blog refs remain
+another migration slice, and `deleteComment` retains its author lookup for the
+ownership check. `sendMessage` retains the conversation/participant populate
+needed to build its update event, while nested message senders resolve through
+the loader.
 
 ## Runtime design
 
-`createRequestLoaders` creates three independent DataLoader instances for users,
-tags, and categories. HTTP GraphQL context and GraphQL-SSE context each create
-a fresh loader set when a request/operation context is established. No loader is
-stored in a module-level singleton, shared between users, or reused across SSE
-operations.
+`createRequestLoaders` creates independent DataLoader instances for users,
+tags, categories, conversations, messages, and participants. HTTP GraphQL context
+and GraphQL-SSE context each create a fresh loader set when a request/operation
+context is established. No loader is stored in a module-level singleton, shared
+between users, or reused across SSE operations.
 
-The migrated resolver slice uses the user, tag, and category loaders. Each
-batch query uses an explicit projection: users return only `_id`, `name`,
-`username`, `photo`, and `profile`; tags and categories return `_id`, `name`, and
-`slug`. Credentials and private account fields are not selected. The `User`
-privacy field resolvers continue to fail closed on these partial user records;
-account-private values are not accidentally reconstructed from loader results.
+Each batch query uses an explicit projection. Users return only `_id`, `name`,
+`username`, `photo`, and `profile`; tags/categories return `_id`, `name`, and
+`slug`; conversations, messages, and participants return only the fields needed
+by their GraphQL entity contracts. Credentials and private account fields are
+not selected. The `User` privacy field resolvers continue to fail closed on
+partial user records; account-private values are not reconstructed from loader
+results.
 
 A batch result is re-associated with its key by normalized Mongo ObjectId, not
 by the database result order. This matters because MongoDB `$in` result order is
@@ -62,11 +70,11 @@ not become broad or empty Mongo queries.
 
 Loaders are request-scoped because their values may be sensitive or depend on
 request-specific authorization. Do not move `createRequestLoaders()` to module
-scope. Mutation handlers that change a user/tag/category during the same GraphQL
-operation should clear and prime the matching loader key if a later field in
-that operation is expected to observe the mutation. DataLoader supports this
-with `clear(key)` and `prime(key, value)`; cache invalidation should remain
-explicit at mutation boundaries.
+scope. Mutation handlers that change a user/tag/category/conversation/message/
+participant during the same GraphQL operation should clear and prime the matching
+loader key if a later field in that operation is expected to observe the change.
+DataLoader supports this with `clear(key)` and `prime(key, value)`; cache
+invalidation should remain explicit at mutation boundaries.
 
 The loader projection is a data-minimization control, not an authorization
 substitute. `UserPrivacyResolvers` still protects private fields on the full
@@ -100,28 +108,32 @@ When moving another resolver path to DataLoader:
 controlled repositories. Cases include unordered database results, duplicate
 keys, cache misses, batch failures and retries, mutation-time cache priming,
 invalid refs, batch-size boundaries, per-request cache isolation, and populated
-reference passthrough. GraphQL execution asserts that authors/tags/categories
-are fetched once for sibling blog results rather than once per blog, and that
-comment authors are batched across sibling comments only when selected.
-`test/requestLoadersMongo.integration.spec.ts` checks actual model projections
-and real GraphQL field execution against MongoDB, including that account email,
+reference passthrough. GraphQL execution asserts that author/tag/category,
+participant, message, and user lookups batch across sibling objects only when
+selected; conversation relation tests cover key order, missing refs, cache
+isolation, retries, chunk limits, and populated passthrough. The Mongo
+integration test exercises conversation participants/messages and nested users
+against real model collections in addition to checking that account email,
 password hash, and salt are not selected. The privacy Mongo integration test
 also exercises nested comment-author resolution through request loaders. CI
 provides a MongoDB service URI;
 local execution without `MONGODB_URI` skips that integration case and does not
 claim a live database check.
 
-DataLoader batches calls within one event-loop turn. For a selected batch of
-blog cards, the intended pattern is one author query and one tag query per
-loader batch rather than one of each per card; unselected relationships issue no
-query. If a relation list exceeds 500 unique keys, the database round trips grow
-by one per 500-key chunk, while the GraphQL response still retains the full
-reference order. This is batching behavior, not a promise about wall-clock
-latency or MongoDB query-plan performance.
+DataLoader batches calls within one event-loop turn. For selected blog cards,
+comments, participants, or messages, each unique reference is loaded once per
+request batch rather than once per parent object; user/tag/category/participant/
+message batches remain independent. Unselected relationships issue no query. If
+a relation list exceeds 500 unique keys, database round trips grow by one per
+500-key chunk while GraphQL retains the full reference order. This is batching
+behavior, not a promise about wall-clock latency or MongoDB query-plan
+performance.
 
 It does not remove the need for appropriate MongoDB indexes, bound result sizes,
-cursor pagination, or query complexity limits. This change removes per-card
-author/tag/category population from the migrated paths; it does not claim that
+cursor pagination, or query complexity limits. This migration removes selected
+conversation-list participant/message population and selected message sender
+population in addition to the earlier blog/comment paths; it does not claim that
 every backend relationship or every remaining Mongoose populate call has been
-removed. Production query metrics should compare database operations per
-response before extending the pattern to comments, participants, or messages.
+removed. Conversation cursor-page DTOs and deeper comment reply/blog references
+still use their own explicit resolution paths. Production query metrics should
+compare database operations per response before extending the pattern further.

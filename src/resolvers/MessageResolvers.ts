@@ -7,12 +7,15 @@ import {
   Query,
   Arg,
   Ctx,
+  FieldResolver,
   Mutation,
   Subscription,
   Root,
   Args,
 } from "type-graphql";
 import { Message } from "../entities/message";
+import { User } from "../entities/user";
+import { resolveReference } from "../services/resolveReferences";
 import { TContext } from "../types";
 import { ConversationModel, MessageModel, ParticipantModel } from "../models";
 import { GraphQLError } from "graphql";
@@ -34,8 +37,21 @@ import {
 } from "../services/cursorPagination";
 import { MessageCursorPage } from "../dtos/paginatedResults";
 
-@Resolver()
+@Resolver(() => Message)
 export default class MessageResolvers {
+  @FieldResolver(() => User)
+  async sender(
+    @Root() message: Message,
+    @Ctx() { loaders }: TContext
+  ): Promise<User> {
+    // TypeGraphQL class conversion copies Mongoose document data into `_doc`.
+    const source = message as Message & { _doc?: Record<string, unknown> };
+    const reference = message.sender ?? source._doc?.sender;
+    const sender = await resolveReference(reference, loaders.users);
+    if (!sender) throw new Error("Message sender reference is unavailable");
+    return sender as User;
+  }
+
   @Query(() => [Message])
   async messages(
     @Arg("conversationId") conversationId: string,
@@ -58,12 +74,6 @@ export default class MessageResolvers {
       const messages = await MessageModel.find({
         conversationId,
       })
-        .populate(["_id body senderId createdAt"])
-        .populate({
-          path: "sender",
-          model: "User",
-          populate: ["_id name username photo"],
-        })
         .select("_id createdAt senderId sender body")
         .sort({ createdAt: "desc" })
         .exec();
@@ -98,11 +108,6 @@ export default class MessageResolvers {
       if (!conversation) throw new AuthenticationError("Not authorized");
 
       const records = await MessageModel.find(filter)
-        .populate({
-          path: "sender",
-          model: "User",
-          select: "_id name username photo",
-        })
         .select("_id body sender senderId createdAt updatedAt")
         .sort({ createdAt: -1, _id: -1 })
         .limit(pageSize + 1)
@@ -150,8 +155,6 @@ export default class MessageResolvers {
         conversationId,
         body,
       });
-
-      await newMessage.populate("sender", "_id username name photo");
 
       participant.hasSeenLatestMessage = true;
       await participant.save();
@@ -207,26 +210,12 @@ export default class MessageResolvers {
         .populate({
           path: "latestMessage",
           model: "Message",
-          populate: [
-            "body createdAt senderId",
-            {
-              path: "sender",
-              model: "User",
-              populate: ["username name _id photo"],
-            },
-          ],
+          populate: ["body createdAt senderId"],
         })
         .populate({
           path: "messages",
           model: "Message",
-          populate: [
-            "body createdAt senderId",
-            {
-              path: "sender",
-              model: "User",
-              populate: ["_id name username photo"],
-            },
-          ],
+          populate: ["body createdAt senderId"],
         })
         .select(
           "_id participantUserIds participants messages latestMessage latestMessageId createdAt updatedAt"

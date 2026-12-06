@@ -10,6 +10,7 @@ import {
   Resolver,
   Subscription,
   Root,
+  FieldResolver,
 } from "type-graphql";
 import { TContext } from "../types";
 import {
@@ -39,6 +40,9 @@ import {
   ConversationPopulated,
 } from "../interfaces/conversation.interface";
 import { Conversation } from "../entities/conversation";
+import { Message } from "../entities/message";
+import { Participant } from "../entities/participant";
+import { resolveReference, resolveReferenceList, sourceField } from "../services/resolveReferences";
 import { Types } from "mongoose";
 import {
   ConversationUpdated,
@@ -46,8 +50,32 @@ import {
   PopulatedUser,
 } from "../dtos/conversations";
 
-@Resolver()
+@Resolver(() => Conversation)
 export default class ConversationResolvers {
+  @FieldResolver(() => [Participant])
+  participants(
+    @Root() conversation: Conversation,
+    @Ctx() { loaders }: TContext
+  ): Promise<Participant[]> {
+    return resolveReferenceList(sourceField(conversation, "participants") as unknown[] | undefined, loaders.participants)
+  }
+
+  @FieldResolver(() => [Message])
+  messages(
+    @Root() conversation: Conversation,
+    @Ctx() { loaders }: TContext
+  ): Promise<Message[]> {
+    return resolveReferenceList(sourceField(conversation, "messages") as unknown[] | undefined, loaders.messages)
+  }
+
+  @FieldResolver(() => Message, { nullable: true })
+  latestMessage(
+    @Root() conversation: Conversation,
+    @Ctx() { loaders }: TContext
+  ): Promise<Message | null> {
+    return resolveReference(sourceField(conversation, "latestMessage"), loaders.messages)
+  }
+
   @Query(() => [Conversation])
   async conversations(@Ctx() { user }: TContext) {
     if (!user) {
@@ -59,43 +87,7 @@ export default class ConversationResolvers {
       const conversations = await ConversationModel.find({
         participantUserIds: user._id.toString(),
       })
-        .populate({
-          path: "participants",
-          model: "Participant",
-          populate: [
-            "_id userId hasSeenLatestMessage",
-            {
-              path: "user",
-              model: "User",
-              populate: ["name _id photo"],
-            },
-          ],
-        })
-        .populate({
-          path: "latestMessage",
-          model: "Message",
-          populate: [
-            "body _id senderId createdAt updatedAt",
-            {
-              path: "sender",
-              model: "User",
-              populate: ["username name _id photo"],
-            },
-          ],
-        })
-        .populate({
-          path: "messages",
-          model: "Message",
-          populate: [
-            "body createdAt _id senderId updatedAt",
-            {
-              path: "sender",
-              model: "User",
-              populate: ["_id name username photo"],
-            },
-          ],
-        })
-        .select("participants messages latestMessage createdAt updatedAt")
+        .select("_id participantUserIds participants messages latestMessage latestMessageId createdAt updatedAt")
         .exec();
 
 

@@ -1,5 +1,12 @@
 import { BatchReferenceLoader, isPopulatedReference, referenceId } from './requestLoaders'
 
+/** Read a GraphQL root field from either a document or TypeGraphQL's converted `_doc`. */
+export const sourceField = (source: object, field: string): unknown => {
+    const value = source as Record<string, unknown> & { _doc?: Record<string, unknown> }
+    const fieldValue = value[field]
+    return fieldValue !== undefined ? fieldValue : value._doc?.[field]
+}
+
 export const resolveReference = async <T extends object>(
     reference: unknown,
     loader: BatchReferenceLoader<T>

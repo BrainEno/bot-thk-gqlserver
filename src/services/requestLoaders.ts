@@ -1,9 +1,12 @@
 import DataLoader from 'dataloader'
 import { Types } from 'mongoose'
 import { Category } from '../entities/category'
+import { Conversation } from '../entities/conversation'
+import { Message } from '../entities/message'
+import { Participant } from '../entities/participant'
 import { Tag } from '../entities/tag'
 import { User } from '../entities/user'
-import { CategoryModel, TagModel, UserModel } from '../models'
+import { CategoryModel, ConversationModel, MessageModel, ParticipantModel, TagModel, UserModel } from '../models'
 import { toObjectId } from '../utils/toObjectId'
 
 export type BatchReferenceLoader<T> = DataLoader<string, T | null>
@@ -12,6 +15,9 @@ export type ReferenceRepositories = {
     usersByIds(ids: Types.ObjectId[]): Promise<User[]>
     tagsByIds(ids: Types.ObjectId[]): Promise<Tag[]>
     categoriesByIds(ids: Types.ObjectId[]): Promise<Category[]>
+    conversationsByIds(ids: Types.ObjectId[]): Promise<Conversation[]>
+    messagesByIds(ids: Types.ObjectId[]): Promise<Message[]>
+    participantsByIds(ids: Types.ObjectId[]): Promise<Participant[]>
 }
 
 export const MAX_REFERENCE_BATCH_SIZE = 500
@@ -20,6 +26,9 @@ export type RequestLoaders = {
     users: BatchReferenceLoader<User>
     tags: BatchReferenceLoader<Tag>
     categories: BatchReferenceLoader<Category>
+    conversations: BatchReferenceLoader<Conversation>
+    messages: BatchReferenceLoader<Message>
+    participants: BatchReferenceLoader<Participant>
 }
 
 const defaultRepositories: ReferenceRepositories = {
@@ -30,6 +39,18 @@ const defaultRepositories: ReferenceRepositories = {
     tagsByIds: (ids) => TagModel.find({ _id: { $in: ids } }).select('_id name slug').exec(),
     categoriesByIds: (ids) =>
         CategoryModel.find({ _id: { $in: ids } }).select('_id name slug').exec(),
+    conversationsByIds: (ids) =>
+        ConversationModel.find({ _id: { $in: ids } })
+            .select('_id participantUserIds participants messages latestMessage latestMessageId createdAt updatedAt')
+            .exec(),
+    messagesByIds: (ids) =>
+        MessageModel.find({ _id: { $in: ids } })
+            .select('_id body sender senderId conversationId createdAt updatedAt')
+            .exec(),
+    participantsByIds: (ids) =>
+        ParticipantModel.find({ _id: { $in: ids } })
+            .select('_id user userId conversation conversationId hasSeenLatestMessage')
+            .exec(),
 }
 
 const createBatchLoader = <T extends { _id: Types.ObjectId }>(
@@ -47,12 +68,18 @@ const createBatchLoader = <T extends { _id: Types.ObjectId }>(
 
 /** Create caches scoped to one GraphQL operation/request, never shared globally. */
 export const createRequestLoaders = (
-    repositories: ReferenceRepositories = defaultRepositories
-): RequestLoaders => ({
-    users: createBatchLoader(repositories.usersByIds),
-    tags: createBatchLoader(repositories.tagsByIds),
-    categories: createBatchLoader(repositories.categoriesByIds),
-})
+    overrides: Partial<ReferenceRepositories> = {}
+): RequestLoaders => {
+    const repositories: ReferenceRepositories = { ...defaultRepositories, ...overrides }
+    return {
+        users: createBatchLoader(repositories.usersByIds),
+        tags: createBatchLoader(repositories.tagsByIds),
+        categories: createBatchLoader(repositories.categoriesByIds),
+        conversations: createBatchLoader(repositories.conversationsByIds),
+        messages: createBatchLoader(repositories.messagesByIds),
+        participants: createBatchLoader(repositories.participantsByIds),
+    }
+}
 
 /** Safely extract an identifier from either a stored ref or an already-populated document. */
 export const referenceId = (reference: unknown): string | null => {
