@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { graphql, GraphQLList, GraphQLObjectType, GraphQLSchema } from 'graphql'
 import mongoose, { Types } from 'mongoose'
-import { CategoryModel, TagModel, UserModel } from '../src/models'
+import { CategoryModel, ConversationModel, MessageModel, ParticipantModel, TagModel, UserModel } from '../src/models'
 import { createSchema } from '../src/utils/createSchema'
 import { createRequestLoaders } from '../src/services/requestLoaders'
 
@@ -65,6 +65,64 @@ test('request loaders batch real MongoDB lookups with safe projections and stabl
             }),
         ])
 
+        const conversationId = new Types.ObjectId('780000000000000000000020')
+        const messageIds = [
+            new Types.ObjectId('780000000000000000000010'),
+            new Types.ObjectId('780000000000000000000011'),
+        ]
+        const participantIds = [
+            new Types.ObjectId('780000000000000000000030'),
+            new Types.ObjectId('780000000000000000000031'),
+        ]
+        await ParticipantModel.collection.insertMany([
+            {
+                _id: participantIds[0],
+                user: userA,
+                userId: userA.toString(),
+                conversation: conversationId,
+                conversationId: conversationId.toString(),
+                hasSeenLatestMessage: true,
+            },
+            {
+                _id: participantIds[1],
+                user: userB,
+                userId: userB.toString(),
+                conversation: conversationId,
+                conversationId: conversationId.toString(),
+                hasSeenLatestMessage: false,
+            },
+        ])
+        await ConversationModel.collection.insertOne({
+            _id: conversationId,
+            participantUserIds: [userA.toString(), userB.toString()],
+            participants: participantIds,
+            messages: messageIds,
+            latestMessage: messageIds[1],
+            latestMessageId: messageIds[1].toString(),
+            createdAt: timestamp,
+            updatedAt: timestamp,
+        })
+        await MessageModel.collection.insertMany([
+            {
+                _id: messageIds[0],
+                conversationId: conversationId.toString(),
+                sender: userA,
+                senderId: userA.toString(),
+                body: 'Message from user A',
+                createdAt: timestamp,
+                updatedAt: timestamp,
+            },
+            {
+                _id: messageIds[1],
+                conversationId: conversationId.toString(),
+                sender: userB,
+                senderId: userB.toString(),
+                body: 'Message from user B',
+                createdAt: timestamp,
+                updatedAt: timestamp,
+            },
+        ])
+
         const loaders = createRequestLoaders()
         const [users, tags, categories] = await Promise.all([
             loaders.users.loadMany([userB.toString(), userA.toString()]),
@@ -95,8 +153,12 @@ test('request loaders batch real MongoDB lookups with safe projections and stabl
         const runtimeSchema = createSchema()
         const cardType = runtimeSchema.getType('PopulatedCardBlog')
         const fullType = runtimeSchema.getType('PopulatedBlog')
+        const messageType = runtimeSchema.getType('Message')
+        const conversationType = runtimeSchema.getType('Conversation')
         assert.ok(cardType instanceof GraphQLObjectType)
         assert.ok(fullType instanceof GraphQLObjectType)
+        assert.ok(messageType instanceof GraphQLObjectType)
+        assert.ok(conversationType instanceof GraphQLObjectType)
         const query = new GraphQLObjectType({
             name: 'MongoLoaderFixtureQuery',
             fields: {
@@ -133,6 +195,17 @@ test('request loaders batch real MongoDB lookups with safe projections and stabl
                         categories: [categoryId],
                     }),
                 },
+                messages: {
+                    type: new GraphQLList(messageType),
+                    resolve: () =>
+                        MessageModel.find({ _id: { $in: messageIds } })
+                            .sort({ _id: 1 })
+                            .exec(),
+                },
+                conversation: {
+                    type: conversationType,
+                    resolve: () => ConversationModel.findById(conversationId).exec(),
+                },
             },
         })
         const graphResult = await graphql({
@@ -140,6 +213,12 @@ test('request loaders batch real MongoDB lookups with safe projections and stabl
             source: `query {
                 cards { title author { _id name username photo profile } tags { name slug } }
                 full { author { name } tags { name } categories { name slug } }
+                messages { body sender { _id name email } }
+                conversation {
+                    participants { user { name email } userId hasSeenLatestMessage }
+                    messages { body sender { name } }
+                    latestMessage { body sender { name } }
+                }
             }`,
             contextValue: { user: null, loaders: createRequestLoaders() },
         })
@@ -177,6 +256,71 @@ test('request loaders batch real MongoDB lookups with safe projections and stabl
                 tags: [{ name: 'Loader Tag A' }],
                 categories: [{ name: 'Loader Category', slug: 'loader-category' }],
             },
+            messages: [
+                {
+                    body: 'Message from user A',
+                    sender: {
+                        _id: userA.toString(),
+                        name: 'Loader User A',
+                        email: null,
+                    },
+                },
+                {
+                    body: 'Message from user B',
+                    sender: {
+                        _id: userB.toString(),
+                        name: 'Loader User B',
+                        email: null,
+                    },
+                },
+            ],
+            conversation: {
+                participants: [
+                    { user: { name: 'Loader User A', email: null }, userId: userA.toString(), hasSeenLatestMessage: true },
+                    { user: { name: 'Loader User B', email: null }, userId: userB.toString(), hasSeenLatestMessage: false },
+                ],
+                messages: [
+                    { body: 'Message from user A', sender: { name: 'Loader User A' } },
+                    { body: 'Message from user B', sender: { name: 'Loader User B' } },
+                ],
+                latestMessage: { body: 'Message from user B', sender: { name: 'Loader User B' } },
+            },
+        })
+
+        const conversationQueryResult = await graphql({
+            schema: runtimeSchema,
+            source: `query {
+                conversations {
+                    participants {
+                        userId
+                        user { _id name email }
+                        conversation { _id }
+                        hasSeenLatestMessage
+                    }
+                    messages { body sender { name } }
+                    latestMessage { body sender { name } }
+                }
+            }`,
+            contextValue: {
+                user: { _id: userA },
+                loaders: createRequestLoaders(),
+            },
+        })
+        assert.deepEqual(conversationQueryResult.errors, undefined)
+        assert.deepEqual(JSON.parse(JSON.stringify(conversationQueryResult.data)), {
+            conversations: [
+                {
+                    participants: [
+                        { userId: userA.toString(), user: { _id: userA.toString(), name: 'Loader User A', email: null }, conversation: { _id: conversationId.toString() }, hasSeenLatestMessage: true },
+                        { userId: userB.toString(), user: { _id: userB.toString(), name: 'Loader User B', email: null }, conversation: { _id: conversationId.toString() }, hasSeenLatestMessage: false },
+                    ],
+                    messages: [
+                        { body: 'Message from user A', sender: { name: 'Loader User A' } },
+                        { body: 'Message from user B', sender: { name: 'Loader User B' } },
+                    ],
+                    latestMessage: { body: 'Message from user B', sender: { name: 'Loader User B' } },
+                },
+            ],
         })
     } finally {
         await mongoose.connection.dropDatabase()

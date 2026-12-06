@@ -30,7 +30,6 @@ export class Conversation {
   readonly _id: Types.ObjectId;
 
   @prop({
-    autopopulate: true,
     ref: "Participant",
     default: [] as Ref<Participant>[],
   })
@@ -41,11 +40,11 @@ export class Conversation {
   @Field(() => [String])
   participantUserIds: string[];
 
-  @prop({ autopopulate: true, ref: "Message", default: [] as Ref<Message>[] })
+  @prop({ ref: "Message", default: [] as Ref<Message>[] })
   @Field(() => [Message])
   messages: Ref<Message>[];
 
-  @prop({ autopopulate: true, ref: () => Message })
+  @prop({ ref: () => Message })
   @Field(() => Message, { nullable: true })
   latestMessage?: Ref<Message>;
 
