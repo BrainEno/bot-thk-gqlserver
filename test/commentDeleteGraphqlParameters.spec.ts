@@ -6,7 +6,7 @@ import { CommentModel } from '../src/entities/comment'
 import { createRequestLoaders } from '../src/services/requestLoaders'
 import { createSchema } from '../src/utils/createSchema'
 
-test('deleteComment receives its GraphQL argument and context in their declared parameters', async () => {
+test('deleteComment denies a different user after loading the requested comment', async () => {
     const commentId = new Types.ObjectId('990000000000000000000001')
     const authorId = new Types.ObjectId('990000000000000000000002')
     const otherUserId = new Types.ObjectId('990000000000000000000003')

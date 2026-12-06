@@ -103,9 +103,10 @@ test('comment reply, article, and author references execute through real MongoDB
             },
         ])
 
+        const schema = createSchema()
         stage = 'execute nested comment and reference fields'
         const result = await graphql({
-            schema: createSchema(),
+            schema,
             source: `query {
                 blogComments(blogId: "${blogId.toString()}") {
                     content
@@ -156,7 +157,7 @@ test('comment reply, article, and author references execute through real MongoDB
 
         stage = 'verify unauthorized comment deletion is denied'
         const unauthorizedDelete = await graphql({
-            schema: createSchema(),
+            schema,
             source: `mutation {
                 deleteComment(commentId: "${parentId.toString()}")
             }`,
