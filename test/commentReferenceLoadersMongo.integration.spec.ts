@@ -18,6 +18,7 @@ test('comment reply, article, and author references execute through real MongoDB
         serverSelectionTimeoutMS: 5_000,
     })
 
+    let stage = 'seed comment fixtures'
     try {
         const ownerId = new Types.ObjectId('960000000000000000000001')
         const replierId = new Types.ObjectId('960000000000000000000002')
@@ -102,6 +103,7 @@ test('comment reply, article, and author references execute through real MongoDB
             },
         ])
 
+        stage = 'execute nested comment and reference fields'
         const result = await graphql({
             schema: createSchema(),
             source: `query {
@@ -152,6 +154,7 @@ test('comment reply, article, and author references execute through real MongoDB
             ],
         })
 
+        stage = 'verify unauthorized comment deletion is denied'
         const unauthorizedDelete = await graphql({
             schema: createSchema(),
             source: `mutation {
@@ -164,6 +167,7 @@ test('comment reply, article, and author references execute through real MongoDB
         })
         assert.ok(unauthorizedDelete.errors?.some((error) => error.message === 'Access denied'))
 
+        stage = 'verify author projection excludes private fields'
         const projectedUsers = await UserModel.find({ _id: { $in: [ownerId, replierId] } })
             .select('_id name username photo profile')
             .exec()
@@ -173,6 +177,20 @@ test('comment reply, article, and author references execute through real MongoDB
             assert.equal(projectedUser.hashed_password, undefined)
             assert.equal(projectedUser.salt, undefined)
         }
+    } catch (error) {
+        if (process.env.GITHUB_ACTIONS === 'true') {
+            const message = error instanceof Error ? error.message : 'Unknown failure'
+            const safeMessage = message
+                .replace(/mongodb(?:\+srv)?:\/\/\S+/gi, 'mongodb://[redacted]')
+                .slice(0, 500)
+                .replace(/%/g, '%25')
+                .replace(/\r/g, '%0D')
+                .replace(/\n/g, '%0A')
+            process.stdout.write(
+                `::error file=test/commentReferenceLoadersMongo.integration.spec.ts,title=Comment reference integration failed::${stage}: ${safeMessage}\n`
+            )
+        }
+        throw error
     } finally {
         await mongoose.connection.dropDatabase()
         await mongoose.disconnect()
