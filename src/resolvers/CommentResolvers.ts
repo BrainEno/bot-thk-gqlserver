@@ -223,8 +223,8 @@ export default class CommentResolvers {
 
     @Mutation(() => Boolean)
     async deleteComment(
-        @Ctx() { user }: TContext,
-        @Arg('commentId') commentId: string
+        @Arg('commentId') commentId: string,
+        @Ctx() { user }: TContext
     ) {
         if (!user) {
             throw new AuthenticationError('Not authorized')
