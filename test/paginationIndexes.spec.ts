@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BlogModel, ConversationModel, MessageModel } from '../src/models'
 import { CommentModel } from '../src/entities/comment'
+import { AuditEventModel } from '../src/entities/auditEvent'
 
 type IndexModel = {
     schema: {
@@ -26,4 +27,6 @@ test('cursor-paginated collections declare matching compound indexes', () => {
         hasIndex(ConversationModel, { participantUserIds: 1, createdAt: -1, _id: -1 }),
         true
     )
+    assert.equal(hasIndex(AuditEventModel, { targetType: 1, targetId: 1, createdAt: -1 }), true)
+    assert.equal(hasIndex(AuditEventModel, { actorId: 1, createdAt: -1 }), true)
 })

@@ -13,7 +13,7 @@ export class Tag extends TimeStamps {
     @Field({ nullable: false })
     name: string
 
-    @prop({ type: () => String, unique: true, index: true })
+    @prop({ type: () => String, required: true, trim: true, unique: true, index: true, maxlength: 96 })
     @Field({ nullable: false })
     slug: string
 }

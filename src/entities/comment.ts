@@ -14,7 +14,7 @@ export class Comment extends TimeStamps {
     @Field(() => ObjectId)
     readonly _id: Types.ObjectId
 
-    @prop({ nullable: false })
+    @prop({ type: () => String, required: true, trim: true, minlength: 1, maxlength: 10000 })
     @Field({ nullable: false })
     content: string
 

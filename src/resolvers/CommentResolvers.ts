@@ -28,6 +28,12 @@ import { Comment, CommentModel } from '../entities/comment'
 import { User } from '../entities/user'
 import { resolveReference, resolveReferenceList, sourceField } from '../services/resolveReferences'
 import { toObjectId } from '../utils/toObjectId'
+import {
+    MAX_LEGACY_COMMENT_PAGE_SIZE,
+    normalizeCommentText,
+} from '../services/contentPolicy'
+import { UserInputError } from '../errors/graphqlErrors'
+import { performAuditedDeletion } from '../services/deletionAudit'
 
 @Resolver(() => Comment)
 export default class CommentResolvers {
@@ -64,8 +70,9 @@ export default class CommentResolvers {
         @Root() comment: Comment,
         @Ctx() { loaders }: TContext
     ): Promise<Comment[]> {
+        const references = sourceField(comment, 'replies') as unknown[] | undefined
         return resolveReferenceList(
-            sourceField(comment, 'replies') as unknown[] | undefined,
+            references?.slice(0, MAX_LEGACY_COMMENT_PAGE_SIZE),
             loaders.comments
         )
     }
@@ -73,8 +80,13 @@ export default class CommentResolvers {
     @Query(() => [Comment])
     async blogComments(@Arg('blogId') blogId: string) {
         try {
-            const comments = await CommentModel.find({ atBlog: blogId })
+            const comments = await CommentModel.find({
+                atBlog: blogId,
+                $or: [{ replyTo: { $exists: false } }, { replyTo: null }],
+            })
                 .select('_id content by atBlog replyTo replies createdAt updatedAt')
+                .sort({ createdAt: 1, _id: 1 })
+                .limit(MAX_LEGACY_COMMENT_PAGE_SIZE)
                 .exec()
             if (comments) return comments
             return []
@@ -145,30 +157,23 @@ export default class CommentResolvers {
         if (!user) {
             throw new AuthenticationError('Not authorized')
         }
+        const normalizedContent = normalizeCommentText(content)
 
         const blogToUpdate = await BlogModel.findOne({ _id: blogId })
 
         if (!blogToUpdate) throw new Error('Blog not exisit')
 
         const comment = await new CommentModel({
-            content,
+            content: normalizedContent,
             atBlog: blogId,
             by: user._id,
             createdAt: new Date(),
         }).save()
 
-        const existingComments = await CommentModel.find({
-            atBlog: blogId,
-        }).sort([['createdAt', 'asc']])
-
-        const commentIds = existingComments
-            ? existingComments.map((c) => c._id)
-            : []
-
-        if (commentIds.map((id) => id !== comment._id))
-            commentIds.push(comment._id)
-
-        await blogToUpdate.updateOne({ comments: commentIds })
+        await BlogModel.updateOne(
+            { _id: blogToUpdate._id },
+            { $addToSet: { comments: comment._id } }
+        )
 
         await publishEvent(Topic.NewComment, {
             commentedAt: blogId,
@@ -188,29 +193,25 @@ export default class CommentResolvers {
         if (!user) {
             throw new AuthenticationError('Not authorized')
         }
+        const normalizedContent = normalizeCommentText(content)
 
         const toReply = await CommentModel.findOne({ _id: commentId })
+            .select('_id replyTo replies')
+            .exec()
 
-        if (!toReply) throw new Error('Comment not exisit')
+        if (!toReply) throw new UserInputError('The parent comment does not exist')
+        if (toReply.replyTo) {
+            throw new UserInputError('Replies may only target a top-level comment')
+        }
 
         const comment = await new CommentModel({
-            content,
+            content: normalizedContent,
             replyTo: commentId,
             by: user._id,
             createdAt: new Date(),
         }).save()
 
-        const existingComments = await CommentModel.find({
-            replies: commentId,
-        }).sort([['createdAt', 'asc']])
-
-        const commentIds = existingComments
-            ? existingComments.map((c) => c._id)
-            : []
-
-        commentIds.push(comment._id)
-
-        await toReply.updateOne({ replies: commentIds })
+        await toReply.updateOne({ $addToSet: { replies: comment._id } })
 
         await publishEvent(Topic.ReplyComment, {
             repliedAt: commentId,
@@ -231,7 +232,7 @@ export default class CommentResolvers {
         }
 
         const commentToDel = await CommentModel.findById(commentId)
-            .select('_id by atBlog replyTo')
+            .select('_id by atBlog replyTo replies')
             .exec()
 
         if (!commentToDel) return false
@@ -240,40 +241,31 @@ export default class CommentResolvers {
         if (user._id.toString() !== authorId) {
             throw new AuthenticationError('Access denied')
         }
-
-        if (commentToDel.atBlog) {
-            const blogId = toObjectId(commentToDel.atBlog)
-            const blog = await BlogModel.findOne({ _id: blogId })
-            if (!blog || !blog.comments) return
-            const commentIds = blog.comments.filter(
-                (cId) => cId.toString() !== commentToDel._id.toString()
-            )
-
-            await BlogModel.updateOne(
-                { _id: blog._id },
-                { comments: commentIds }
-            )
-            return true
+        if (!commentToDel.replyTo && commentToDel.replies?.length) {
+            // Keep one-level reply threads referentially valid. Replies can be
+            // removed first; deleting a root never silently orphans children.
+            return false
         }
 
-        if (commentToDel.replyTo) {
-            const replyId = toObjectId(commentToDel.replyTo)
-            const toReply = await CommentModel.findOne({ _id: replyId })
-            if (!toReply || !toReply.replies) return
-
-            const commentIds = toReply.replies.filter(
-                (cId) => cId.toString() !== commentToDel._id.toString()
-            )
-
-            await CommentModel.updateOne(
-                { _id: toReply._id },
-                { replies: commentIds }
-            )
-
-            return true
-        }
-        await commentToDel.deleteOne()
-
-        return false
+        return await performAuditedDeletion({
+            targetType: 'comment',
+            targetId: commentId,
+            actorId: user._id.toString(),
+            deleteTarget: async () => {
+                if (commentToDel.atBlog) {
+                    await BlogModel.updateOne(
+                        { _id: toObjectId(commentToDel.atBlog) },
+                        { $pull: { comments: commentToDel._id } }
+                    )
+                } else if (commentToDel.replyTo) {
+                    await CommentModel.updateOne(
+                        { _id: toObjectId(commentToDel.replyTo) },
+                        { $pull: { replies: commentToDel._id } }
+                    )
+                }
+                await commentToDel.deleteOne()
+                return true
+            },
+        })
     }
 }
