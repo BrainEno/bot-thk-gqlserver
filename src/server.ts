@@ -24,6 +24,20 @@ import { ArgumentValidationError } from 'type-graphql'
 
 import { context, getDynamicContext } from './context/typeGraphQLContext'
 import { LogService, logFailure, requestContext } from './services/LogService'
+import {
+    createShutdownController,
+    parseShutdownTimeout,
+} from './services/serverLifecycle'
+import { isMetricsAuthorized } from './services/metricsAccess'
+import {
+    assertWithinComplexityLimit,
+    parseGraphqlComplexityLimit,
+} from './services/queryComplexityPolicy'
+import {
+    collectHttpMetrics,
+    metricsContentType,
+    operationalMetrics,
+} from './services/operationalMetrics'
 import { TContext } from './types'
 import { createSchema } from './utils/createSchema'
 
@@ -53,6 +67,10 @@ const main = async () => {
     }
 
     const logger = new LogService()
+    const maxGraphqlComplexity = parseGraphqlComplexityLimit(
+        process.env.GRAPHQL_MAX_COMPLEXITY
+    )
+    const shutdownTimeoutMs = parseShutdownTimeout(process.env.SHUTDOWN_TIMEOUT_MS)
     const parsedPort = Number.parseInt(process.env.PORT ?? '4001', 10)
     const port = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535
         ? parsedPort
@@ -70,6 +88,7 @@ const main = async () => {
         res.setHeader('x-request-id', requestId)
         requestContext.run({ requestId }, next)
     })
+    app.use(collectHttpMetrics())
     app.use(cookieParser())
     app.use(express.json())
     app.use(cors(corsOptions))
@@ -82,15 +101,34 @@ const main = async () => {
         }
     })
 
+    let isShuttingDown = false
+
     app.get('/healthz', (_req, res) => {
+        // Liveness only answers whether the process can serve requests. It does
+        // not depend on MongoDB so an orchestrator does not restart a healthy
+        // process during a transient dependency outage.
         res.status(200).json({ status: 'ok' })
     })
 
     app.get('/readyz', (_req, res) => {
-        const ready = mongoose.connection.readyState === 1
+        const databaseReady = mongoose.connection.readyState === 1
+        const ready = databaseReady && !isShuttingDown
         res.status(ready ? 200 : 503).json({
             status: ready ? 'ready' : 'not-ready',
+            checks: { database: databaseReady ? 'up' : 'down' },
         })
+    })
+
+    // This endpoint intentionally has no authentication dependency: scraping
+    // must remain available while the API is degraded. Only bounded labels and
+    // process aggregates are emitted; request payloads and IDs are excluded.
+    app.get('/metrics', (req, res) => {
+        if (!isMetricsAuthorized(req, process.env.METRICS_BEARER_TOKEN)) {
+            res.status(404).end()
+            return
+        }
+        res.setHeader('content-type', metricsContentType)
+        res.status(200).send(operationalMetrics.renderPrometheus())
     })
 
     app.get('/', (_req, res) => {
@@ -129,10 +167,18 @@ const main = async () => {
                             simpleEstimator({ defaultComplexity: 1 }),
                         ],
                     })
-                    if (complexity > 40) {
-                        throw new GraphQLError('GraphQL query exceeds the complexity limit', {
-                            extensions: { code: 'QUERY_TOO_COMPLEX' },
-                        })
+                    try {
+                        assertWithinComplexityLimit(complexity, maxGraphqlComplexity)
+                    } catch (error) {
+                        if (error instanceof GraphQLError) {
+                            logger.warn('graphql.query.rejected', {
+                                requestId: contextValue.requestId,
+                                operationName,
+                                complexity,
+                                maximumComplexity: maxGraphqlComplexity,
+                            })
+                        }
+                        throw error
                     }
                     if (complexity > 0) {
                         logger.log('graphql.query.complexity', {
@@ -197,22 +243,22 @@ const main = async () => {
 
     logger.log('http.server.ready', { port })
 
-    let shuttingDown = false
-    const shutdown = async () => {
-        if (shuttingDown) return
-        shuttingDown = true
-        try {
-            await apolloServer.stop()
-            await mongoose.disconnect()
-            logger.log('server.shutdown.completed')
-        } catch (error) {
-            logFailure('server.shutdown.failed', error)
-            process.exitCode = 1
-        }
+    const shutdownController = createShutdownController({
+        stopGraphql: () => apolloServer.stop(),
+        disconnectDatabase: () => mongoose.disconnect().then(() => undefined),
+        server: httpServer,
+        logger,
+        timeoutMs: shutdownTimeoutMs,
+        onTimeout: () => process.exit(1),
+        onFailure: () => { process.exitCode = 1 },
+    })
+    const shutdown = (signal: string) => {
+        isShuttingDown = true
+        void shutdownController.shutdown(signal)
     }
 
-    process.once('SIGINT', () => void shutdown())
-    process.once('SIGTERM', () => void shutdown())
+    process.once('SIGINT', () => shutdown('SIGINT'))
+    process.once('SIGTERM', () => shutdown('SIGTERM'))
 }
 
 main().catch((error: unknown) => {
