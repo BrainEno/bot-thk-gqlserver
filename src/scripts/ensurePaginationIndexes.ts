@@ -2,6 +2,7 @@ import 'dotenv/config'
 import mongoose from 'mongoose'
 import { BlogModel, ConversationModel, MessageModel } from '../models'
 import { CommentModel } from '../entities/comment'
+import { AuditEventModel } from '../entities/auditEvent'
 import { logger, logFailure } from '../services/LogService'
 
 const paginationModels = [
@@ -9,6 +10,7 @@ const paginationModels = [
     CommentModel,
     ConversationModel,
     MessageModel,
+    AuditEventModel,
 ]
 
 const ensurePaginationIndexes = async (): Promise<void> => {

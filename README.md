@@ -46,6 +46,8 @@ Health endpoints are `/healthz` (process liveness) and `/readyz` (MongoDB readin
 
 Prometheus-compatible HTTP and process metrics are available at `/metrics` only when `METRICS_BEARER_TOKEN` is configured to a value at least 32 characters long; scrape requests must send `Authorization: Bearer <token>`. The endpoint is hidden (404) when disabled or unauthorized. Labels use a fixed route/method/status vocabulary and do not contain request paths, user IDs, operation names, or secrets. `GRAPHQL_MAX_COMPLEXITY` controls the query complexity ceiling (default 40; maximum configurable value 10,000).
 
+Comments are plain text, trimmed, limited to 10,000 UTF-16 code units, and cannot contain unsupported control characters. Taxonomy names are trimmed, whitespace-normalized, and limited to 32 characters. New tags/categories and deletion operations are administrator-only; entities referenced by a blog cannot be deleted. Legacy array comment reads are capped at 100 items; clients should use `blogCommentsPage` and `commentRepliesPage` for cursor pagination. This service does not sanitize HTML; consumers must escape comment text for the output context.
+
 For a local server outside Compose, set `MONGODB_URI` to a reachable MongoDB instance, along with independent `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and `JWT_RESET_PASSWORD` values. SendGrid and Cloudinary credentials are optional unless those integrations are used. Never commit `.env` or use the example secrets in a deployed environment.
 
 ## Validation

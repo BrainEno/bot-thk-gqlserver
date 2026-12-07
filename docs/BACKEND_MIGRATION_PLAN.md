@@ -30,6 +30,8 @@
 
 本轮运维/查询保护补齐 #44 并推进 #32：在 Apollo Drain 触发后按 GraphQL/SSE → Mongo 顺序停机，设置可配置且受上界限制的停机期限；期限超时先关闭 idle 再关闭存量 HTTP 连接，失败日志只记录错误类别。readiness 在停机开始后立即降为 503，liveness 不依赖 Mongo；新增 Prometheus text exposition 的请求量/耗时直方图及 Node CPU、内存、uptime 指标，固定路由/方法/status 标签避免高基数与用户数据泄漏；`/metrics` 默认关闭，配置至少 32 字符 bearer secret 才可访问。GraphQL complexity 默认沿用 40，可通过受校验配置调整并设 10,000 上限，超限输出稳定 `QUERY_TOO_COMPLEX` 扩展字段。新增确定性 metrics/auth/lifecycle/complexity policy 单测；暂未执行真实 HTTP+Mongo 停机集成、Prometheus scraper 验证或容器运行验证。
 
+后续内容治理批次处理 #47 并补强 #35 slug 冲突：评论正文限制为 trim 后非空、最多 10,000 个 JS UTF-16 code units，拒绝 NUL/不允许控制字符；Tag/Category 名称规范空格、限制 1–32，数据库字段再施加长度约束。新建分类/标签仅管理员可调用；slug 生成最多探测 100 个有界候选，Mongo duplicate-key race 自动换候选重试，slug 最长 96。分类/标签被文章引用时拒绝删除；未引用实体与评论的删除写入独立审计事件（先持久化 intent，再记录 completed/not_found/failed），审计 intent 写失败则 fail closed。评论回复限制为根评论的一层，写入改用 `$addToSet`，删除用 `$pull` 并移除文档；含回复的根评论拒绝删除以避免孤儿。旧 `blogComments` 和 `replies` 仍保留兼容，但限制为最多 100 条，推荐客户端改用现存游标分页字段。新增政策、resolver、审计和索引单测；此批不做富文本 HTML 清洗（客户端必须按输出上下文转义），也未执行 Mongo 并发删除/slug 实际索引 race 的集成验证。
+
 早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、非认证写路径限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
 
 本仓库中的 AI coding-agent 使用方式仅由根目录 `AGENTS.md` 与 [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md) 约定。这些是供开发代理阅读的协作说明，不构成后端运行时组件，也不代表需要在服务中部署 Agent。
