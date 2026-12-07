@@ -28,6 +28,8 @@
 
 本轮认证滥用防护为 register、login、forgotPassword、resetPassword、refreshToken 接入 MongoDB 原子固定窗口限流。计数器按操作和固定时间窗分桶，由 MongoDB TTL index 清理；身份使用 `ACCESS_TOKEN_SECRET` 做 HMAC-SHA256 后入库，不存原始 IP。策略分别限制 5/15 分钟、10/10 分钟、5/小时、5/小时、30/分钟；客户端 IP 从 Express 解析结果或 socket 读取，不直接信任客户端转发头。超限返回 `TOO_MANY_REQUESTS` 与 `retryAfterSeconds`，限流存储不可用时 fail closed 并只记录错误类型。Node 单测覆盖窗口边界、并发 duplicate-key 恢复、策略隔离、脱敏身份、错误映射和代理头处理；CI MongoDB 集成再覆盖并发计数、TTL 索引与 GraphQL resolver 实际阻断。
 
+本轮运维/查询保护补齐 #44 并推进 #32：在 Apollo Drain 触发后按 GraphQL/SSE → Mongo 顺序停机，设置可配置且受上界限制的停机期限；期限超时先关闭 idle 再关闭存量 HTTP 连接，失败日志只记录错误类别。readiness 在停机开始后立即降为 503，liveness 不依赖 Mongo；新增 Prometheus text exposition 的请求量/耗时直方图及 Node CPU、内存、uptime 指标，固定路由/方法/status 标签避免高基数与用户数据泄漏；`/metrics` 默认关闭，配置至少 32 字符 bearer secret 才可访问。GraphQL complexity 默认沿用 40，可通过受校验配置调整并设 10,000 上限，超限输出稳定 `QUERY_TOO_COMPLEX` 扩展字段。新增确定性 metrics/auth/lifecycle/complexity policy 单测；暂未执行真实 HTTP+Mongo 停机集成、Prometheus scraper 验证或容器运行验证。
+
 早期审查列出的其他后续待办包括 refresh token 改为仅经 HttpOnly cookie 流转（当前仍保留旧 GraphQL 参数/响应以待客户端兼容迁移）、所有嵌套 GraphQL 类型的用户字段白名单审计（搜索/资料/关注查询已使用脱敏 DTO，`resetPasswordLink` 已从 `User` GraphQL 类型移除，其余嵌套字段待审计）、非认证写路径限流/幂等、媒体 SSRF worker、关系写入事务一致性、分页/DataLoader、完整 Mongo 集成测试与数据库对账。Docker daemon 在当前执行环境不可用，因此 Compose/Docker 构建已配置 CI 校验但未在本地执行。
 
 本仓库中的 AI coding-agent 使用方式仅由根目录 `AGENTS.md` 与 [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md) 约定。这些是供开发代理阅读的协作说明，不构成后端运行时组件，也不代表需要在服务中部署 Agent。
